@@ -9,6 +9,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -63,7 +67,7 @@ class ScrollBlockerService : AccessibilityService() {
         "com.instagram.android" -> "Instagram"
         "com.zhiliaoapp.musically", "com.ss.android.ugc.trill" -> "TikTok"
         "com.google.android.youtube" -> "YouTube"
-        else -> "esta red social"
+        else -> "esta app"
     }
 
     private fun estimatedSavedMinutes(maxScrolls: Int): Int {
@@ -217,9 +221,36 @@ class ScrollBlockerService : AccessibilityService() {
         }
     }
 
+    private fun buildHighlightedBody(
+        fullText: String,
+        highlightPhrase: String?,
+        highlightColorHex: String
+    ): CharSequence {
+        if (highlightPhrase.isNullOrEmpty()) return fullText
+        val start = fullText.indexOf(highlightPhrase)
+        if (start < 0) return fullText
+        val end = start + highlightPhrase.length
+        return SpannableString(fullText).apply {
+            setSpan(
+                ForegroundColorSpan(Color.parseColor(highlightColorHex)),
+                start,
+                end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            setSpan(
+                StyleSpan(Typeface.BOLD),
+                start,
+                end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+    }
+
     private fun presentCenteredCard(
+        badgeText: String,
+        badgeColorHex: String,
         titleText: String,
-        bodyText: String,
+        bodyCharSequence: CharSequence,
         acceptLabel: String,
         cancelLabel: String,
         accentColorHex: String,
@@ -237,38 +268,61 @@ class ScrollBlockerService : AccessibilityService() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundColor(Color.parseColor("#8C000000"))
-            setPadding(64, 64, 64, 64)
+            setPadding(56, 56, 56, 56)
         }
 
         val cardShape = GradientDrawable().apply {
-            setColor(Color.parseColor("#F21C1C1E"))
-            cornerRadius = 44f
-            setStroke(2, Color.parseColor("#38FFFFFF"))
+            setColor(Color.parseColor("#F518181B"))
+            cornerRadius = 40f
+            setStroke(2, Color.parseColor("#2EFFFFFF"))
         }
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.START
             background = cardShape
-            setPadding(44, 48, 44, 36)
+            setPadding(44, 42, 44, 36)
+        }
+
+        val badgeShape = GradientDrawable().apply {
+            setColor(Color.parseColor("#22FFFFFF"))
+            cornerRadius = 999f
+            setStroke(1, Color.parseColor(badgeColorHex))
+        }
+
+        val badgeView = TextView(this).apply {
+            text = badgeText
+            textSize = 11f
+            letterSpacing = 0.08f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor(badgeColorHex))
+            background = badgeShape
+            setPadding(22, 8, 22, 8)
+        }
+
+        val badgeParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            bottomMargin = 18
         }
 
         val titleView = TextView(this).apply {
             text = titleText
-            textSize = 18f
+            textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 14)
+            gravity = Gravity.START
+            setPadding(0, 0, 0, 12)
         }
 
         val bodyView = TextView(this).apply {
-            text = bodyText
-            textSize = 14f
-            setLineSpacing(6f, 1.15f)
-            setTextColor(Color.parseColor("#E5E5EA"))
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 32)
+            text = bodyCharSequence
+            textSize = 15f
+            setLineSpacing(7f, 1.18f)
+            setTextColor(Color.parseColor("#D4D4D8"))
+            gravity = Gravity.START
+            setPadding(0, 0, 0, 28)
         }
 
         val buttonRow = LinearLayout(this).apply {
@@ -277,57 +331,75 @@ class ScrollBlockerService : AccessibilityService() {
         }
 
         val cancelShape = GradientDrawable().apply {
-            setColor(Color.parseColor("#2C2C2E"))
-            cornerRadius = 26f
+            setColor(Color.parseColor("#27272A"))
+            cornerRadius = 24f
+            setStroke(1, Color.parseColor("#3F3F46"))
         }
 
         val acceptShape = GradientDrawable().apply {
             setColor(Color.parseColor(accentColorHex))
-            cornerRadius = 26f
+            cornerRadius = 24f
         }
 
         val btnCancel = Button(this).apply {
             text = cancelLabel
+            maxLines = 1
             textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#FF9F0A"))
+            setTextColor(Color.parseColor("#E4E4E7"))
             background = cancelShape
-            setPadding(32, 24, 32, 24)
+            setPadding(24, 22, 24, 22)
             setOnClickListener { onCancel() }
         }
 
         val btnAccept = Button(this).apply {
             text = acceptLabel
+            maxLines = 1
             textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.WHITE)
             background = acceptShape
-            setPadding(32, 24, 32, 24)
+            setPadding(24, 22, 24, 22)
             setOnClickListener { onAccept() }
         }
 
-        val btnParams = LinearLayout.LayoutParams(
+        val leftParams = LinearLayout.LayoutParams(
             0,
             LinearLayout.LayoutParams.WRAP_CONTENT,
             1f
         ).apply {
-            setMargins(10, 0, 10, 0)
+            marginEnd = 10
         }
 
-        buttonRow.addView(btnCancel, btnParams)
-        buttonRow.addView(btnAccept, btnParams)
+        val rightParams = LinearLayout.LayoutParams(
+            0,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            1f
+        ).apply {
+            marginStart = 10
+        }
 
+        buttonRow.addView(btnCancel, leftParams)
+        buttonRow.addView(btnAccept, rightParams)
+
+        card.addView(badgeView, badgeParams)
         card.addView(titleView)
         card.addView(bodyView)
-        card.addView(buttonRow, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
+        card.addView(
+            buttonRow,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
 
-        backdrop.addView(card, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
+        backdrop.addView(
+            card,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -337,7 +409,7 @@ class ScrollBlockerService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_DIM_BEHIND,
             PixelFormat.TRANSLUCENT
         ).apply {
-            dimAmount = 0.40f
+            dimAmount = 0.45f
             gravity = Gravity.CENTER
         }
 
@@ -357,16 +429,37 @@ class ScrollBlockerService : AccessibilityService() {
                 statusPillView?.visibility = View.GONE
 
                 val appLabel = friendlyAppName(pkg)
-                val body = "Llegaste a $maxScrolls deslizamientos en $appLabel. " +
-                    "Cuidar tu tiempo y tu enfoque también es avanzar en lo que de verdad te importa. " +
-                    "¿Cerramos y volvemos a lo tuyo?"
+                val variantIndex = totalPromptsShown % 3
+                val highlight: String
+                val title: String
+                val bodyText: String
+
+                when (variantIndex) {
+                    1 -> {
+                        highlight = "$maxScrolls deslizamientos seguidos"
+                        title = "Corte en $appLabel"
+                        bodyText = "Ya llevas $highlight en $appLabel. ¿Cortamos ahora o sigues un rato más?"
+                    }
+                    2 -> {
+                        highlight = "piloto automático"
+                        title = "Freno en $appLabel"
+                        bodyText = "Llegaste a $maxScrolls giros en $appLabel antes de caer en $highlight. ¿Salimos?"
+                    }
+                    else -> {
+                        highlight = "$maxScrolls scrolls"
+                        title = "Pausa en $appLabel"
+                        bodyText = "Completaste $highlight en $appLabel. Buen momento para soltar o elegir seguir."
+                    }
+                }
 
                 presentCenteredCard(
-                    titleText = "Pausa en $appLabel",
-                    bodyText = body,
-                    acceptLabel = "Aceptar",
+                    badgeText = "PAUSA · $maxScrolls/$maxScrolls",
+                    badgeColorHex = "#4ADE80",
+                    titleText = title,
+                    bodyCharSequence = buildHighlightedBody(bodyText, highlight, "#4ADE80"),
+                    acceptLabel = "Cerrar",
                     cancelLabel = "Cancelar",
-                    accentColorHex = "#30D158",
+                    accentColorHex = "#16A34A",
                     onAccept = {
                         performCloseToHome(pkg, "Aceptó en alerta #1")
                     },
@@ -387,17 +480,37 @@ class ScrollBlockerService : AccessibilityService() {
         try {
             val appLabel = friendlyAppName(pkg)
             val savedMin = estimatedSavedMinutes(maxScrolls)
-            val strictMessage = "¿Estás seguro de cancelar el cierre de $appLabel?\n\n" +
-                "Seguir scrolleando afecta directamente las metas que te propones y consume atención valiosa. " +
-                "Si sueltas ahora, podrías ahorrar al menos ~$savedMin min en esta pausa y en poco tiempo verás resultados reales en tu día.\n\n" +
-                "Al final, es tu decisión."
+            val variantIndex = totalCancelsAttempted % 3
+            val highlight: String
+            val title: String
+            val strictMessage: String
+
+            when (variantIndex) {
+                1 -> {
+                    highlight = "~$savedMin min libre"
+                    title = "¿Seguro que quieres seguir?"
+                    strictMessage = "Si sueltas ahora ganas $highlight en vez de alargar el feed en $appLabel. Tú decides."
+                }
+                2 -> {
+                    highlight = "decisión o inercia"
+                    title = "Último chequeo"
+                    strictMessage = "¿Esto es $highlight? Un cierre a tiempo en $appLabel te devuelve ~$savedMin min."
+                }
+                else -> {
+                    highlight = "tu ritmo"
+                    title = "Piénsalo un segundo"
+                    strictMessage = "Seguir en $appLabel suma minutos que no vuelven. Cuida $highlight y decide tú."
+                }
+            }
 
             presentCenteredCard(
-                titleText = "Piénsalo un segundo",
-                bodyText = strictMessage,
+                badgeText = "SEGUNDO AVISO",
+                badgeColorHex = "#FBBF24",
+                titleText = title,
+                bodyCharSequence = buildHighlightedBody(strictMessage, highlight, "#FBBF24"),
                 acceptLabel = "Cerrar ahora",
-                cancelLabel = "Seguir (mi decisión)",
-                accentColorHex = "#FF453A",
+                cancelLabel = "Seguir",
+                accentColorHex = "#DC2626",
                 onAccept = {
                     performCloseToHome(pkg, "Cerró tras segunda advertencia")
                 },
