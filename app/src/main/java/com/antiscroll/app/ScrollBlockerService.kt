@@ -1,17 +1,11 @@
 package com.antiscroll.app
 
 import android.accessibilityservice.AccessibilityService
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -32,9 +26,6 @@ class ScrollBlockerService : AccessibilityService() {
     private var windowManager: WindowManager? = null
     private var overlayBanner: TextView? = null
     private var hideBannerRunnable: Runnable? = null
-
-    private val channelId = "antiscroll_guard_channel"
-    private val notificationId = 1001
 
     private val targetPackages = setOf(
         "com.zhiliaoapp.musically",
@@ -65,62 +56,7 @@ class ScrollBlockerService : AccessibilityService() {
         }
     }
 
-    private fun startForegroundProtection() {
-        try {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val channel = NotificationChannel(
-                    channelId,
-                    "Protección AntiScroll activa",
-                    NotificationManager.IMPORTANCE_MIN
-                ).apply {
-                    setShowBadge(false)
-                    enableLights(false)
-                    enableVibration(false)
-                }
-                nm.createNotificationChannel(channel)
-            }
-
-            val openAppIntent = Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
-            val pendingIntent = PendingIntent.getActivity(
-                this,
-                0,
-                openAppIntent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(this, channelId)
-            } else {
-                @Suppress("DEPRECATION")
-                Notification.Builder(this)
-            }
-
-            val notification = builder
-                .setContentTitle("AntiScroll activo")
-                .setContentText("Límite configurado: ${getMaxScrolls()} scrolls seguidos")
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setContentIntent(pendingIntent)
-                .setOngoing(true)
-                .build()
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    notificationId,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                )
-            } else {
-                startForeground(notificationId, notification)
-            }
-        } catch (e: Exception) {
-            saveTelemetry("Aviso foreground: ${e.message}")
-        }
-    }
-
-    private fun showLiveOverlay(text: String, bgColorHex: String = "#E618181B", durationMs: Long = 1200L) {
+    private fun showLiveOverlay(text: String, bgColorHex: String = "#E618181B", durationMs: Long = 1100L) {
         mainHandler.post {
             try {
                 if (windowManager == null) {
@@ -213,12 +149,8 @@ class ScrollBlockerService : AccessibilityService() {
         super.onServiceConnected()
         scrollCount = 0
         lastResetTime = System.currentTimeMillis()
-        startForegroundProtection()
-        saveTelemetry("Activo y blindado en primer plano")
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        return START_STICKY
+        saveTelemetry("Servicio conectado y listo")
+        showLiveOverlay("AntiScroll ACTIVO (${getMaxScrolls()} scrolls)", "#E616A34A", 1600L)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -238,13 +170,7 @@ class ScrollBlockerService : AccessibilityService() {
                 lastResetTime = now
             }
 
-            val validEvent = when (evt.eventType) {
-                AccessibilityEvent.TYPE_VIEW_SCROLLED -> true
-                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> evt.source != null
-                AccessibilityEvent.TYPE_VIEW_SELECTED -> true
-                else -> false
-            }
-            if (!validEvent) return
+            if (evt.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
 
             if (now - lastCountTime < getCooldownMs()) return
 
@@ -259,9 +185,10 @@ class ScrollBlockerService : AccessibilityService() {
                 blockCooldownUntil = now + 2_000L
                 totalBlocks++
 
-                showLiveOverlay("LÍMITE ($max/$max) · VOLVIENDO AL INICIO", "#E6DC2626", 1400L)
+                showLiveOverlay("LÍMITE ($max/$max) · VOLVIENDO AL INICIO", "#E6DC2626", 1300L)
 
                 mainHandler.postDelayed({
+                    removeOverlay()
                     val ok = forceHomeScreen()
                     saveTelemetry(
                         if (ok) "Corte ejecutado en $pkg (Cortes: $totalBlocks)"
@@ -279,6 +206,7 @@ class ScrollBlockerService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        removeOverlay()
         saveTelemetry("Servicio interrumpido por el sistema")
     }
 
