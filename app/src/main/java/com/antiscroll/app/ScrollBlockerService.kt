@@ -16,6 +16,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.abs
 
 class ScrollBlockerService : AccessibilityService() {
 
@@ -26,6 +27,7 @@ class ScrollBlockerService : AccessibilityService() {
     private var lastCountTime = 0L
     private var lastActivityTime = 0L
     private var blockCooldownUntil = 0L
+    private var appEntryGraceUntil = 0L
     private var activeTargetPackage = ""
     private var isPromptVisible = false
 
@@ -34,6 +36,11 @@ class ScrollBlockerService : AccessibilityService() {
     private var statusPillView: TextView? = null
     private var dialogOverlayView: View? = null
     private var hidePillRunnable: Runnable? = null
+    private var promptAutoDismissRunnable: Runnable? = null
+
+    private val promptTimeoutMs = 15_000L
+    private val entryGraceDurationMs = 1_500L
+    private val minScrollDeltaPx = 45f
 
     private val targetPackages = setOf(
         "com.zhiliaoapp.musically",
@@ -60,9 +67,19 @@ class ScrollBlockerService : AccessibilityService() {
     }
 
     private fun estimatedSavedMinutes(maxScrolls: Int): Int {
-        // Estimación conservadora: ~35 segundos por ciclo de scrolls + evitación de racha extendida
         val secondsSaved = (maxScrolls * 12) + 25
         return (secondsSaved / 60).coerceAtLeast(1)
+    }
+
+    private fun isMeaningfulScrollEvent(evt: AccessibilityEvent): Boolean {
+        if (evt.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return false
+        val dx = abs(evt.scrollDeltaX)
+        val dy = abs(evt.scrollDeltaY)
+        // Si el sistema reporta deltas (API 28+), exigimos un movimiento real para descartar micro-ajustes de carga
+        if (dx > 0f || dy > 0f) {
+            return dy >= minScrollDeltaPx || dx >= minScrollDeltaPx
+        }
+        return true
     }
 
     private fun syncResetFlagIfRequested(now: Long) {
@@ -75,6 +92,7 @@ class ScrollBlockerService : AccessibilityService() {
             lastCountTime = 0L
             lastActivityTime = now
             blockCooldownUntil = 0L
+            appEntryGraceUntil = 0L
             activeTargetPackage = ""
             prefs.edit()
                 .putBoolean("reset_requested", false)
@@ -104,6 +122,25 @@ class ScrollBlockerService : AccessibilityService() {
             editor.apply()
         } catch (_: Exception) {
         }
+    }
+
+    private fun cancelPromptTimeout() {
+        promptAutoDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+        promptAutoDismissRunnable = null
+    }
+
+    private fun schedulePromptTimeout() {
+        cancelPromptTimeout()
+        val runnable = Runnable {
+            if (isPromptVisible) {
+                scrollCount = 0
+                blockCooldownUntil = System.currentTimeMillis() + 1_000L
+                dismissAllDialogs()
+                saveTelemetry("Alerta cerrada automáticamente por inactividad")
+            }
+        }
+        promptAutoDismissRunnable = runnable
+        mainHandler.postDelayed(runnable, promptTimeoutMs)
     }
 
     private fun showStatusPill(text: String, bgColorHex: String = "#E618181B", durationMs: Long = 1000L) {
@@ -174,6 +211,7 @@ class ScrollBlockerService : AccessibilityService() {
     }
 
     private fun dismissAllDialogs() {
+        cancelPromptTimeout()
         mainHandler.post {
             removeDialogCardOnly()
             isPromptVisible = false
@@ -194,6 +232,7 @@ class ScrollBlockerService : AccessibilityService() {
         }
 
         removeDialogCardOnly()
+        schedulePromptTimeout()
 
         val backdrop = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -339,6 +378,7 @@ class ScrollBlockerService : AccessibilityService() {
                 )
             } catch (e: Exception) {
                 isPromptVisible = false
+                cancelPromptTimeout()
                 saveTelemetry("Error en alerta #1: ${e.message}")
             }
         }
@@ -375,6 +415,7 @@ class ScrollBlockerService : AccessibilityService() {
             saveTelemetry("Alerta #2 rigurosa mostrada en $appLabel")
         } catch (e: Exception) {
             isPromptVisible = false
+            cancelPromptTimeout()
             saveTelemetry("Error en alerta #2: ${e.message}")
         }
     }
@@ -397,6 +438,7 @@ class ScrollBlockerService : AccessibilityService() {
     }
 
     private fun removeAllOverlays() {
+        cancelPromptTimeout()
         mainHandler.post {
             try {
                 hidePillRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -451,10 +493,24 @@ class ScrollBlockerService : AccessibilityService() {
 
             syncResetFlagIfRequested(now)
 
-            if (!isProtectionEnabled()) return
-            if (isPromptVisible) return
+            if (!isProtectionEnabled()) {
+                if (isPromptVisible) dismissAllDialogs()
+                return
+            }
 
             val pkg = evt.packageName?.toString() ?: return
+
+            if (isPromptVisible) {
+                if (pkg != activeTargetPackage && evt.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                    scrollCount = 0
+                    activeTargetPackage = if (pkg in targetPackages) pkg else ""
+                    blockCooldownUntil = now + 800L
+                    dismissAllDialogs()
+                    saveTelemetry("Alerta cerrada al salir de la app")
+                    return
+                }
+                return
+            }
 
             if (pkg !in targetPackages) {
                 if (activeTargetPackage.isNotEmpty() && scrollCount > 0 && now >= blockCooldownUntil) {
@@ -467,12 +523,26 @@ class ScrollBlockerService : AccessibilityService() {
 
             if (now < blockCooldownUntil) return
 
-            if (activeTargetPackage != pkg || (lastActivityTime > 0L && now - lastActivityTime > getResetWindowMs())) {
+            val packageChangedOrExpired = activeTargetPackage != pkg ||
+                (lastActivityTime > 0L && now - lastActivityTime > getResetWindowMs())
+
+            if (packageChangedOrExpired) {
                 scrollCount = 0
                 activeTargetPackage = pkg
+                appEntryGraceUntil = now + entryGraceDurationMs
+                lastActivityTime = now
+                if (evt.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                    return
+                }
+            } else if (evt.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                appEntryGraceUntil = now + entryGraceDurationMs
+                lastActivityTime = now
+                return
             }
 
-            if (evt.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
+            if (now < appEntryGraceUntil) return
+
+            if (!isMeaningfulScrollEvent(evt)) return
 
             if (now - lastCountTime < getCooldownMs()) return
 
