@@ -1,20 +1,11 @@
 package com.antiscroll.app
 
 import android.accessibilityservice.AccessibilityService
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorFilter
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PathMeasure
 import android.graphics.PixelFormat
-import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
@@ -26,12 +17,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
-import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
-import kotlin.math.sin
 
 class ScrollBlockerService : AccessibilityService() {
 
@@ -52,7 +41,6 @@ class ScrollBlockerService : AccessibilityService() {
     private var dialogOverlayView: View? = null
     private var hidePillRunnable: Runnable? = null
     private var promptAutoDismissRunnable: Runnable? = null
-    private var pillSparkAnimator: ValueAnimator? = null
 
     private val promptTimeoutMs = 15_000L
     private val entryGraceDurationMs = 1_500L
@@ -158,161 +146,16 @@ class ScrollBlockerService : AccessibilityService() {
         mainHandler.postDelayed(runnable, promptTimeoutMs)
     }
 
-    private fun stopPillSparkAnimation() {
-        pillSparkAnimator?.cancel()
-        pillSparkAnimator = null
-    }
-
     private fun hideStatusPillImmediately() {
-        stopPillSparkAnimation()
         hidePillRunnable?.let { mainHandler.removeCallbacks(it) }
         hidePillRunnable = null
         statusPillView?.visibility = View.GONE
-    }
-
-    /**
-     * Drawable nativo con borde base sutil y destellos breves que brotan y se apagan
-     * a lo largo del perímetro de la píldora sin afectar la legibilidad del texto.
-     */
-    private class BorderSparkPillDrawable(
-        fillColorHex: String,
-        baseBorderHex: String,
-        sparkColorHex: String,
-        private val cornerRadiusPx: Float = 40f
-    ) : Drawable() {
-
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.parseColor(fillColorHex)
-        }
-
-        private val baseBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-            color = Color.parseColor(baseBorderHex)
-        }
-
-        private val sparkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 3.2f
-            strokeCap = Paint.Cap.ROUND
-            color = Color.parseColor(sparkColorHex)
-        }
-
-        private val pillRect = RectF()
-        private val outlinePath = Path()
-        private val segmentPath = Path()
-        private val pathMeasure = PathMeasure()
-
-        private var progress = 0f
-        private var sparkSeed = 0
-        private var currentAlpha = 255
-
-        // Posiciones normalizadas (0..1) donde brotan pequeños destellos alrededor del perímetro
-        private val anchorFractions = floatArrayOf(0.14f, 0.50f, 0.84f)
-
-        fun updateSpark(newProgress: Float, seed: Int) {
-            progress = newProgress.coerceIn(0f, 1f)
-            sparkSeed = seed
-            invalidateSelf()
-        }
-
-        override fun onBoundsChange(bounds: Rect) {
-            super.onBoundsChange(bounds)
-            val inset = 2.5f
-            pillRect.set(
-                bounds.left + inset,
-                bounds.top + inset,
-                bounds.right - inset,
-                bounds.bottom - inset
-            )
-            outlinePath.reset()
-            outlinePath.addRoundRect(pillRect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
-            pathMeasure.setPath(outlinePath, true)
-        }
-
-        override fun draw(canvas: Canvas) {
-            if (pillRect.isEmpty) return
-
-            fillPaint.alpha = multiplyAlpha(Color.alpha(fillPaint.color), currentAlpha)
-            baseBorderPaint.alpha = multiplyAlpha(Color.alpha(baseBorderPaint.color), currentAlpha)
-            canvas.drawRoundRect(pillRect, cornerRadiusPx, cornerRadiusPx, fillPaint)
-            canvas.drawRoundRect(pillRect, cornerRadiusPx, cornerRadiusPx, baseBorderPaint)
-
-            val totalLength = pathMeasure.length
-            if (totalLength <= 0f || progress <= 0f || progress >= 1f) return
-
-            // Campana suave: brota al inicio, alcanza pico y se oculta antes del final
-            val envelope = sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
-            if (envelope <= 0.02f) return
-
-            val baseSparkAlpha = multiplyAlpha(Color.alpha(sparkPaint.color), currentAlpha)
-            val maxSegmentLen = (totalLength * 0.11f).coerceAtLeast(18f)
-            val activeSegmentLen = maxSegmentLen * (0.35f + 0.65f * envelope)
-            val driftLen = totalLength * 0.045f * progress
-
-            val offsetShift = ((sparkSeed % 5) * 0.07f)
-
-            for (i in anchorFractions.indices) {
-                val localDelay = i * 0.10f
-                val localProgress = ((progress - localDelay) / (1f - localDelay)).coerceIn(0f, 1f)
-                val localPulse = if (localProgress > 0f && localProgress < 1f) {
-                    sin(localProgress * Math.PI).toFloat()
-                } else {
-                    0f
-                }
-
-                if (localPulse <= 0.05f) continue
-
-                val startDist = ((anchorFractions[i] + offsetShift) * totalLength + driftLen) % totalLength
-                val endDist = startDist + activeSegmentLen * (0.45f + 0.55f * localPulse)
-
-                sparkPaint.alpha = (baseSparkAlpha * envelope * localPulse).toInt().coerceIn(0, 255)
-
-                if (endDist <= totalLength) {
-                    segmentPath.reset()
-                    pathMeasure.getSegment(startDist, endDist, segmentPath, true)
-                    canvas.drawPath(segmentPath, sparkPaint)
-                } else {
-                    segmentPath.reset()
-                    pathMeasure.getSegment(startDist, totalLength, segmentPath, true)
-                    canvas.drawPath(segmentPath, sparkPaint)
-
-                    val wrappedEnd = endDist - totalLength
-                    segmentPath.reset()
-                    pathMeasure.getSegment(0f, wrappedEnd, segmentPath, true)
-                    canvas.drawPath(segmentPath, sparkPaint)
-                }
-            }
-        }
-
-        override fun setAlpha(alpha: Int) {
-            currentAlpha = alpha.coerceIn(0, 255)
-            invalidateSelf()
-        }
-
-        override fun getAlpha(): Int = currentAlpha
-
-        override fun setColorFilter(colorFilter: ColorFilter?) {
-            fillPaint.colorFilter = colorFilter
-            baseBorderPaint.colorFilter = colorFilter
-            sparkPaint.colorFilter = colorFilter
-            invalidateSelf()
-        }
-
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-
-        private fun multiplyAlpha(baseAlpha: Int, factorAlpha: Int): Int {
-            return ((baseAlpha * factorAlpha) / 255).coerceIn(0, 255)
-        }
     }
 
     private fun showStatusPill(
         text: String,
         bgColorHex: String = "#E618181B",
         borderColorHex: String = "#38FFFFFF",
-        sparkColorHex: String = "#CCFDE047",
         durationMs: Long = 950L
     ) {
         if (isPromptVisible) return
@@ -348,34 +191,17 @@ class ScrollBlockerService : AccessibilityService() {
                     statusPillView = tv
                 }
 
-                stopPillSparkAnimation()
-
-                val pillDrawable = BorderSparkPillDrawable(
-                    fillColorHex = bgColorHex,
-                    baseBorderHex = borderColorHex,
-                    sparkColorHex = sparkColorHex,
-                    cornerRadiusPx = 40f
-                )
+                val pillDrawable = GradientDrawable().apply {
+                    setColor(Color.parseColor(bgColorHex))
+                    cornerRadius = 40f
+                    setStroke(2, Color.parseColor(borderColorHex))
+                }
 
                 statusPillView?.apply {
                     background = pillDrawable
                     this.text = text
                     visibility = View.VISIBLE
                 }
-
-                // Destello breve: brota y se oculta dentro de la propia ventana de la notificación
-                val sparkDurationMs = (durationMs * 0.65f).toLong().coerceIn(380L, 700L)
-                val seed = scrollCount + totalPromptsShown
-                val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = sparkDurationMs
-                    interpolator = DecelerateInterpolator()
-                    addUpdateListener { anim ->
-                        val frac = anim.animatedValue as Float
-                        pillDrawable.updateSpark(frac, seed)
-                    }
-                }
-                pillSparkAnimator = animator
-                animator.start()
 
                 hidePillRunnable?.let { mainHandler.removeCallbacks(it) }
                 val runnable = Runnable {
@@ -784,7 +610,6 @@ class ScrollBlockerService : AccessibilityService() {
             text = "AntiScroll ACTIVO (${getMaxScrolls()} scrolls)",
             bgColorHex = "#E616A34A",
             borderColorHex = "#804ADE80",
-            sparkColorHex = "#E6DCFCE7",
             durationMs = 1500L
         )
     }
@@ -864,12 +689,10 @@ class ScrollBlockerService : AccessibilityService() {
                 val nearLimit = scrollCount >= max - 1
                 val bgColor = if (nearLimit) "#E6D97706" else "#E618181B"
                 val borderColor = if (nearLimit) "#80FBBF24" else "#38FFFFFF"
-                val sparkColor = if (nearLimit) "#F2FEF3C7" else "#D9FDE047"
                 showStatusPill(
                     text = "AntiScroll: $scrollCount / $max",
                     bgColorHex = bgColor,
                     borderColorHex = borderColor,
-                    sparkColorHex = sparkColor,
                     durationMs = 950L
                 )
                 saveTelemetry("Scroll $scrollCount/$max en $pkg")
