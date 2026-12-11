@@ -6,8 +6,6 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
@@ -25,24 +23,10 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private val prefsName = "antiscroll_config"
-    private val refreshIntervalMs = 10_000L
-
-    private val refreshHandler = Handler(Looper.getMainLooper())
-    private var isScreenActive = false
-
-    private val autoRefreshRunnable = object : Runnable {
-        override fun run() {
-            if (!isScreenActive || isFinishing || isDestroyed) return
-            refreshUi()
-            refreshHandler.removeCallbacks(this)
-            refreshHandler.postDelayed(this, refreshIntervalMs)
-        }
-    }
 
     private lateinit var tvServiceState: TextView
     private lateinit var tvPermissionsHint: TextView
     private lateinit var tvStatsSummary: TextView
-    private lateinit var tvAutoRefreshNote: TextView
     private lateinit var tvMaxScrollsLabel: TextView
     private lateinit var tvCooldownLabel: TextView
     private lateinit var tvResetWindowLabel: TextView
@@ -188,13 +172,7 @@ class MainActivity : AppCompatActivity() {
         val tvStatsHeading = TextView(this).apply {
             text = "Estadísticas"
             textSize = 17f
-            setPadding(0, 24, 0, 6)
-        }
-
-        tvAutoRefreshNote = TextView(this).apply {
-            text = "Las estadísticas se actualizan automáticamente cada 10 segundos."
-            textSize = 12f
-            setPadding(0, 0, 0, 10)
+            setPadding(0, 24, 0, 8)
         }
 
         tvStatsSummary = TextView(this).apply {
@@ -224,7 +202,6 @@ class MainActivity : AppCompatActivity() {
         root.addView(tvResetWindowLabel)
         root.addView(seekResetWindow)
         root.addView(tvStatsHeading)
-        root.addView(tvAutoRefreshNote)
         root.addView(tvStatsSummary)
         root.addView(btnResetStats)
 
@@ -241,45 +218,9 @@ class MainActivity : AppCompatActivity() {
         refreshUi()
     }
 
-    override fun onStart() {
-        super.onStart()
-        isScreenActive = true
-        refreshUi()
-        startAutoRefresh()
-    }
-
     override fun onResume() {
         super.onResume()
-        isScreenActive = true
         refreshUi()
-        startAutoRefresh()
-    }
-
-    override fun onPause() {
-        isScreenActive = false
-        stopAutoRefresh()
-        super.onPause()
-    }
-
-    override fun onStop() {
-        isScreenActive = false
-        stopAutoRefresh()
-        super.onStop()
-    }
-
-    override fun onDestroy() {
-        isScreenActive = false
-        stopAutoRefresh()
-        super.onDestroy()
-    }
-
-    private fun startAutoRefresh() {
-        refreshHandler.removeCallbacks(autoRefreshRunnable)
-        refreshHandler.postDelayed(autoRefreshRunnable, refreshIntervalMs)
-    }
-
-    private fun stopAutoRefresh() {
-        refreshHandler.removeCallbacks(autoRefreshRunnable)
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
@@ -382,10 +323,6 @@ class MainActivity : AppCompatActivity() {
         val totalBlocks = prefs.getInt("total_blocks", 0)
         val lastStatus = prefs.getString("last_status", "Sin actividad aún") ?: "Sin actividad aún"
         val lastTs = formatTimestamp(prefs.getLong("last_ts", 0L))
-        val checkedAt = formatTimestamp(System.currentTimeMillis())
-
-        tvAutoRefreshNote.text =
-            "Las estadísticas se actualizan automáticamente cada 10 segundos · Última lectura: $checkedAt"
 
         tvStatsSummary.text =
             "Racha actual: $currentCount\n" +
