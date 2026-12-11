@@ -1384,7 +1384,7 @@ class MainActivity : AppCompatActivity() {
             btnQuickToggleStatus.text = "Desactivar protección"
             tvPanelStateLabel.text = "Protección activa y funcionando"
             tvPanelStateHint.text = "Servicio vinculado · Límite actual: ${getMaxScrolls()} deslizamientos"
-            tvRadarActiveBrace.text = "{AntiScroll activo}"
+            tvRadarActiveBrace.text = "AntiScroll activo"
             tvRadarActiveBrace.setTextColor(colorAccentLime)
             tvRadarRealtimeDash.text = "-monitoreo en tiempo real-"
             tvRadarRealtimeDash.setTextColor(colorTextSecondary)
@@ -1397,7 +1397,7 @@ class MainActivity : AppCompatActivity() {
             btnQuickToggleStatus.text = "Activar protección"
             tvPanelStateLabel.text = "Protección en pausa"
             tvPanelStateHint.text = "El conteo y las pausas están detenidos temporalmente"
-            tvRadarActiveBrace.text = "{AntiScroll inactivo}"
+            tvRadarActiveBrace.text = "AntiScroll inactivo"
             tvRadarActiveBrace.setTextColor(colorTextMuted)
             tvRadarRealtimeDash.text = "-monitoreo detenido-"
             tvRadarRealtimeDash.setTextColor(colorTextMuted)
