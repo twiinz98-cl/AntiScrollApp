@@ -2,23 +2,29 @@ package com.antiscroll.app
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
-import android.widget.Toast
+import android.widget.TextView
 
 class ScrollBlockerService : AccessibilityService() {
 
     private var scrollCount = 0
     private var totalBlocks = 0
+    private var lastScrollTime = 0L
     private var lastResetTime = 0L
-    private var lastCountTime = 0L
     private var blockCooldownUntil = 0L
+    private var currentApp = ""
 
-    private val maxScrolls = 5
-    private val windowMillis = 60_000L
-    private val scrollCooldownMillis = 650L
-    private val postBlockCooldownMillis = 2_000L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var windowManager: WindowManager? = null
+    private var overlayBanner: TextView? = null
+    private var hideBannerRunnable: Runnable? = null
 
     private val targetPackages = setOf(
         "com.zhiliaoapp.musically",
@@ -27,101 +33,161 @@ class ScrollBlockerService : AccessibilityService() {
         "com.google.android.youtube"
     )
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private fun getPrefs() = getSharedPreferences("antiscroll_config", Context.MODE_PRIVATE)
 
-    private fun recordState(status: String) {
+    private fun isProtectionEnabled(): Boolean = getPrefs().getBoolean("enabled", true)
+
+    private fun getMaxScrolls(): Int = getPrefs().getInt("max_scrolls", 5).coerceIn(2, 50)
+
+    private fun getCooldownMs(): Long = getPrefs().getLong("cooldown_ms", 450L)
+
+    private fun getResetWindowMs(): Long = getPrefs().getLong("reset_window_ms", 120_000L)
+
+    private fun saveTelemetry(status: String) {
         try {
-            val prefs = getSharedPreferences("antiscroll_debug", Context.MODE_PRIVATE)
-            prefs.edit()
+            getPrefs().edit()
                 .putString("last_status", status)
-                .putInt("scroll_count", scrollCount)
+                .putInt("current_count", scrollCount)
                 .putInt("total_blocks", totalBlocks)
-                .putLong("last_timestamp", System.currentTimeMillis())
+                .putLong("last_ts", System.currentTimeMillis())
                 .apply()
         } catch (_: Exception) {
         }
     }
 
-    private fun showToastSafe(message: String, duration: Int = Toast.LENGTH_SHORT) {
+    private fun showLiveOverlay(text: String, bgColorHex: String = "#E618181B", durationMs: Long = 1400L) {
         mainHandler.post {
             try {
-                Toast.makeText(applicationContext, message, duration).show()
+                if (windowManager == null) {
+                    windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+                }
+
+                if (overlayBanner == null) {
+                    val tv = TextView(this).apply {
+                        setTextColor(Color.WHITE)
+                        textSize = 14f
+                        setPadding(36, 18, 36, 18)
+                        gravity = Gravity.CENTER
+                    }
+
+                    val params = WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        PixelFormat.TRANSLUCENT
+                    ).apply {
+                        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                        y = 95
+                    }
+
+                    windowManager?.addView(tv, params)
+                    overlayBanner = tv
+                }
+
+                val shape = GradientDrawable().apply {
+                    setColor(Color.parseColor(bgColorHex))
+                    cornerRadius = 40f
+                }
+
+                overlayBanner?.apply {
+                    background = shape
+                    this.text = text
+                    visibility = TextView.VISIBLE
+                }
+
+                hideBannerRunnable?.let { mainHandler.removeCallbacks(it) }
+                val runnable = Runnable {
+                    try {
+                        overlayBanner?.visibility = TextView.GONE
+                    } catch (_: Exception) {
+                    }
+                }
+                hideBannerRunnable = runnable
+                mainHandler.postDelayed(runnable, durationMs)
             } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun removeOverlay() {
+        mainHandler.post {
+            try {
+                overlayBanner?.let { windowManager?.removeView(it) }
+            } catch (_: Exception) {
+            } finally {
+                overlayBanner = null
             }
         }
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        val now = System.currentTimeMillis()
-        lastResetTime = now
         scrollCount = 0
-        recordState("Servicio conectado y listo")
-        showToastSafe("AntiScroll conectado", Toast.LENGTH_SHORT)
+        lastResetTime = System.currentTimeMillis()
+        saveTelemetry("Activo y conectado")
+        showLiveOverlay("AntiScroll ACTIVO (${getMaxScrolls()} scrolls)", "#E616A34A", 2000L)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         try {
             val evt = event ?: return
+            if (!isProtectionEnabled()) return
+
             val pkg = evt.packageName?.toString() ?: return
             if (pkg !in targetPackages) return
 
             val now = System.currentTimeMillis()
             if (now < blockCooldownUntil) return
 
-            if (now - lastResetTime > windowMillis) {
+            // Si cambió de red social o pasó demasiado tiempo inactivo, reinicia conteo
+            if (pkg != currentApp || (now - lastResetTime > getResetWindowMs())) {
+                currentApp = pkg
                 scrollCount = 0
                 lastResetTime = now
             }
 
-            val isCandidateEvent = when (evt.eventType) {
-                AccessibilityEvent.TYPE_VIEW_SCROLLED -> true
-                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> evt.source != null
-                AccessibilityEvent.TYPE_VIEW_SELECTED -> true
-                else -> false
-            }
+            if (evt.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
 
-            if (!isCandidateEvent) return
-            if (now - lastCountTime < scrollCooldownMillis) return
+            // Ignora sub-eventos duplicados del mismo deslizamiento físico
+            if (now - lastScrollTime < getCooldownMs()) return
 
-            lastCountTime = now
+            lastScrollTime = now
+            lastResetTime = now
             scrollCount++
 
-            if (scrollCount >= maxScrolls) {
+            val max = getMaxScrolls()
+
+            if (scrollCount >= max) {
                 scrollCount = 0
-                lastResetTime = now
-                blockCooldownUntil = now + postBlockCooldownMillis
+                blockCooldownUntil = now + 1_800L
                 totalBlocks++
 
-                val homeOk = try {
-                    performGlobalAction(GLOBAL_ACTION_HOME)
-                } catch (_: Exception) {
-                    false
-                }
-
-                val msg = if (homeOk) {
-                    "Límite alcanzado en $pkg -> Enviado a inicio (Cortes: $totalBlocks)"
-                } else {
-                    "Límite alcanzado en $pkg -> GLOBAL_ACTION_HOME devolvió false (Cortes: $totalBlocks)"
-                }
-
-                recordState(msg)
-                showToastSafe("AntiScroll: límite alcanzado. Volviendo al inicio.", Toast.LENGTH_LONG)
+                showLiveOverlay("LÍMITE ($max/$max) · VOLVIENDO AL INICIO", "#E6DC2626", 1800L)
+                val ok = performGlobalAction(GLOBAL_ACTION_HOME)
+                saveTelemetry(
+                    if (ok) "Corte ejecutado en $pkg (Total: $totalBlocks)"
+                    else "Fallo al volver al inicio en $pkg"
+                )
             } else {
-                recordState("Detectado en $pkg (evento ${evt.eventType}): $scrollCount/$maxScrolls")
-                showToastSafe("AntiScroll: $scrollCount/$maxScrolls", Toast.LENGTH_SHORT)
+                val color = if (scrollCount >= max - 1) "#E6D97706" else "#E618181B"
+                showLiveOverlay("AntiScroll: $scrollCount / $max", color, 1100L)
+                saveTelemetry("Scroll $scrollCount/$max en $pkg")
             }
         } catch (e: Exception) {
-            recordState("Error en onAccessibilityEvent: ${e.message}")
+            saveTelemetry("Error: ${e.message}")
         }
     }
 
     override fun onInterrupt() {
-        recordState("Servicio interrumpido por el sistema")
+        saveTelemetry("Servicio interrumpido por el sistema")
+        removeOverlay()
     }
 
-    override fun onUnbind(intent: android.content.Intent?): Boolean {
-        recordState("Servicio desvinculado por el sistema")
-        return super.onUnbind(intent)
+    override fun onDestroy() {
+        removeOverlay()
+        super.onDestroy()
     }
 }

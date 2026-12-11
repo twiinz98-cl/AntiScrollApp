@@ -1,11 +1,17 @@
 package com.antiscroll.app
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import java.text.SimpleDateFormat
@@ -14,79 +20,139 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var statusText: TextView
+    private lateinit var serviceBadge: TextView
+    private lateinit var limitLabel: TextView
+    private lateinit var telemetryText: TextView
+    private lateinit var enableSwitch: Switch
+
+    private fun getPrefs() = getSharedPreferences("antiscroll_config", Context.MODE_PRIVATE)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val layout = LinearLayout(this).apply {
+        val prefs = getPrefs()
+
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 80, 48, 48)
+            setPadding(48, 64, 48, 48)
+            setBackgroundColor(Color.parseColor("#111111"))
         }
 
         val title = TextView(this).apply {
-            text = "AntiScroll MVP"
-            textSize = 24f
-            setPadding(0, 0, 0, 24)
+            text = "AntiScroll · Control Rápido"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, 16)
         }
 
-        val instructions = TextView(this).apply {
-            text = "1. Activa 'AntiScroll' en Accesibilidad.\n" +
-                "2. Abre TikTok, Instagram o YouTube y desliza 5 veces.\n" +
-                "3. Al llegar a 5, el servicio ejecutará volver al inicio."
-            textSize = 15f
-            setPadding(0, 0, 0, 32)
-        }
-
-        statusText = TextView(this).apply {
-            text = "Estado: cargando..."
+        serviceBadge = TextView(this).apply {
             textSize = 14f
-            setPadding(0, 0, 0, 32)
+            setPadding(24, 16, 24, 16)
+        }
+
+        enableSwitch = Switch(this).apply {
+            text = "Protección activa"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("enabled", true)
+            setPadding(0, 32, 0, 24)
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("enabled", isChecked).apply()
+            }
+        }
+
+        val savedMax = prefs.getInt("max_scrolls", 5).coerceIn(2, 30)
+        limitLabel = TextView(this).apply {
+            text = "Límite de scrolls seguidos: $savedMax"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(0, 16, 0, 8)
+        }
+
+        val seekBar = SeekBar(this).apply {
+            max = 28 // rango 2 a 30
+            progress = savedMax - 2
+            setPadding(0, 8, 0, 32)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
+                    val realLimit = value + 2
+                    limitLabel.text = "Límite de scrolls seguidos: $realLimit"
+                    prefs.edit().putInt("max_scrolls", realLimit).apply()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
         }
 
         val btnAccessibility = Button(this).apply {
-            text = "ABRIR ACCESIBILIDAD"
+            text = "1. ACTIVAR EN ACCESIBILIDAD"
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         }
 
-        val btnRefresh = Button(this).apply {
-            text = "ACTUALIZAR ESTADO"
+        val btnAppInfo = Button(this).apply {
+            text = "2. BATERÍA Y PERMISOS DE LA APP"
             setOnClickListener {
-                refreshStatus()
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", packageName, null)
+                }
+                startActivity(intent)
             }
         }
 
-        layout.addView(title)
-        layout.addView(instructions)
-        layout.addView(statusText)
-        layout.addView(btnAccessibility)
-        layout.addView(btnRefresh)
+        telemetryText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#CCCCCC"))
+            setPadding(0, 32, 0, 0)
+        }
 
-        setContentView(layout)
+        root.addView(title)
+        root.addView(serviceBadge)
+        root.addView(enableSwitch)
+        root.addView(limitLabel)
+        root.addView(seekBar)
+        root.addView(btnAccessibility)
+        root.addView(btnAppInfo)
+        root.addView(telemetryText)
+
+        setContentView(root)
     }
 
     override fun onResume() {
         super.onResume()
-        refreshStatus()
+        refreshDashboard()
     }
 
-    private fun refreshStatus() {
-        val prefs = getSharedPreferences("antiscroll_debug", Context.MODE_PRIVATE)
-        val lastStatus = prefs.getString("last_status", "Sin registros todavía")
-        val count = prefs.getInt("scroll_count", 0)
-        val blocks = prefs.getInt("total_blocks", 0)
-        val ts = prefs.getLong("last_timestamp", 0L)
+    private fun isServiceReallyRunning(): Boolean {
+        val am = getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+        val enabledServices = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        return enabledServices.any {
+            it.resolveInfo.serviceInfo.packageName == packageName &&
+                it.resolveInfo.serviceInfo.name == ScrollBlockerService::class.java.name
+        }
+    }
 
-        val timeStr = if (ts > 0L) {
-            SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(ts))
+    private fun refreshDashboard() {
+        val running = isServiceReallyRunning()
+        if (running) {
+            serviceBadge.text = "SERVICIO DE ACCESIBILIDAD: CONECTADO"
+            serviceBadge.setTextColor(Color.parseColor("#4ADE80"))
+            serviceBadge.setBackgroundColor(Color.parseColor("#14532D"))
         } else {
-            "--:--:--"
+            serviceBadge.text = "SERVICIO DE ACCESIBILIDAD: DESCONECTADO"
+            serviceBadge.setTextColor(Color.parseColor("#FCA5A5"))
+            serviceBadge.setBackgroundColor(Color.parseColor("#7F1D1D"))
         }
 
-        statusText.text = "Último registro ($timeStr):\n" +
-            "$lastStatus\n" +
-            "Contador actual: $count/5 | Cortes totales: $blocks"
+        val prefs = getPrefs()
+        val lastStatus = prefs.getString("last_status", "Sin actividad registrada")
+        val count = prefs.getInt("current_count", 0)
+        val blocks = prefs.getInt("total_blocks", 0)
+        val ts = prefs.getLong("last_ts", 0L)
+        val timeStr = if (ts > 0L) SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(ts)) else "--:--:--"
+
+        telemetryText.text = "Estado ($timeStr): $lastStatus\n" +
+            "Conteo actual: $count/${prefs.getInt("max_scrolls", 5)} · Cortes realizados: $blocks"
     }
 }
