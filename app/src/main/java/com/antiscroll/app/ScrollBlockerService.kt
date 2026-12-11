@@ -75,7 +75,6 @@ class ScrollBlockerService : AccessibilityService() {
         if (evt.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return false
         val dx = abs(evt.scrollDeltaX)
         val dy = abs(evt.scrollDeltaY)
-        // Si el sistema reporta deltas (API 28+), exigimos un movimiento real para descartar micro-ajustes de carga
         if (dx > 0f || dy > 0f) {
             return dy >= minScrollDeltaPx || dx >= minScrollDeltaPx
         }
@@ -423,18 +422,22 @@ class ScrollBlockerService : AccessibilityService() {
     private fun performCloseToHome(pkg: String, reasonPrefix: String) {
         val now = System.currentTimeMillis()
         scrollCount = 0
-        blockCooldownUntil = now + 2_200L
+        blockCooldownUntil = now + 2_500L
         totalBlocks++
         dismissAllDialogs()
 
         mainHandler.postDelayed({
-            val (ok, method) = executeHomeCut()
-            saveTelemetry(
-                if (ok) "$reasonPrefix · Corte #$totalBlocks en $pkg ($method)"
-                else "Fallo al volver al inicio ($method)",
-                method
-            )
-        }, 100L)
+            try {
+                val (ok, method) = executeHomeCut()
+                saveTelemetry(
+                    if (ok) "$reasonPrefix · Corte #$totalBlocks en $pkg ($method)"
+                    else "Fallo al volver al inicio ($method)",
+                    method
+                )
+            } catch (e: Exception) {
+                saveTelemetry("Error al cerrar: ${e.message}")
+            }
+        }, 180L)
     }
 
     private fun removeAllOverlays() {
@@ -454,22 +457,18 @@ class ScrollBlockerService : AccessibilityService() {
     }
 
     private fun executeHomeCut(): Pair<Boolean, String> {
-        val globalOk = try {
-            performGlobalAction(GLOBAL_ACTION_HOME)
-        } catch (_: Exception) {
-            false
-        }
-        if (globalOk) {
-            return true to "GLOBAL_ACTION_HOME"
-        }
-
         return try {
-            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_HOME)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val globalOk = performGlobalAction(GLOBAL_ACTION_HOME)
+            if (globalOk) {
+                true to "GLOBAL_ACTION_HOME"
+            } else {
+                val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(homeIntent)
+                true to "HOME_INTENT"
             }
-            startActivity(homeIntent)
-            true to "HOME_INTENT"
         } catch (_: Exception) {
             false to "FAILED"
         }
