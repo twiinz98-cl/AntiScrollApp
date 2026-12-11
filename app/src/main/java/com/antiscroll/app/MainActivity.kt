@@ -3,6 +3,7 @@ package com.antiscroll.app
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -27,7 +28,16 @@ class MainActivity : AppCompatActivity() {
     private val refreshIntervalMs = 10_000L
 
     private val refreshHandler = Handler(Looper.getMainLooper())
-    private var refreshRunnable: Runnable? = null
+    private var isScreenActive = false
+
+    private val autoRefreshRunnable = object : Runnable {
+        override fun run() {
+            if (!isScreenActive || isFinishing || isDestroyed) return
+            refreshUi()
+            refreshHandler.removeCallbacks(this)
+            refreshHandler.postDelayed(this, refreshIntervalMs)
+        }
+    }
 
     private lateinit var tvServiceState: TextView
     private lateinit var tvPermissionsHint: TextView
@@ -46,7 +56,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnStepAccessibility: Button
     private lateinit var btnResetStats: Button
 
-    private fun getPrefs() = getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+    private fun getPrefs(): SharedPreferences =
+        getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -230,37 +241,45 @@ class MainActivity : AppCompatActivity() {
         refreshUi()
     }
 
+    override fun onStart() {
+        super.onStart()
+        isScreenActive = true
+        refreshUi()
+        startAutoRefresh()
+    }
+
     override fun onResume() {
         super.onResume()
+        isScreenActive = true
         refreshUi()
         startAutoRefresh()
     }
 
     override fun onPause() {
-        super.onPause()
+        isScreenActive = false
         stopAutoRefresh()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        isScreenActive = false
+        stopAutoRefresh()
+        super.onStop()
     }
 
     override fun onDestroy() {
+        isScreenActive = false
         stopAutoRefresh()
         super.onDestroy()
     }
 
     private fun startAutoRefresh() {
-        stopAutoRefresh()
-        val runnable = object : Runnable {
-            override fun run() {
-                refreshUi()
-                refreshHandler.postDelayed(this, refreshIntervalMs)
-            }
-        }
-        refreshRunnable = runnable
-        refreshHandler.postDelayed(runnable, refreshIntervalMs)
+        refreshHandler.removeCallbacks(autoRefreshRunnable)
+        refreshHandler.postDelayed(autoRefreshRunnable, refreshIntervalMs)
     }
 
     private fun stopAutoRefresh() {
-        refreshRunnable?.let { refreshHandler.removeCallbacks(it) }
-        refreshRunnable = null
+        refreshHandler.removeCallbacks(autoRefreshRunnable)
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
@@ -333,7 +352,9 @@ class MainActivity : AppCompatActivity() {
         val a11yOk = isAccessibilityServiceEnabled()
         val batteryOk = isIgnoringBatteryOptimizations()
 
-        switchEnabled.isChecked = enabled
+        if (switchEnabled.isChecked != enabled) {
+            switchEnabled.isChecked = enabled
+        }
 
         val statusText = when {
             !a11yOk && !batteryOk -> "Estado: Falta batería/ajustes restringidos y accesibilidad"
@@ -361,6 +382,10 @@ class MainActivity : AppCompatActivity() {
         val totalBlocks = prefs.getInt("total_blocks", 0)
         val lastStatus = prefs.getString("last_status", "Sin actividad aún") ?: "Sin actividad aún"
         val lastTs = formatTimestamp(prefs.getLong("last_ts", 0L))
+        val checkedAt = formatTimestamp(System.currentTimeMillis())
+
+        tvAutoRefreshNote.text =
+            "Las estadísticas se actualizan automáticamente cada 10 segundos · Última lectura: $checkedAt"
 
         tvStatsSummary.text =
             "Racha actual: $currentCount\n" +
