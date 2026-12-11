@@ -1,11 +1,15 @@
 package com.antiscroll.app
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -15,6 +19,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.accessibility.AccessibilityManager
+import android.view.animation.LinearInterpolator
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
@@ -43,15 +48,12 @@ class MainActivity : AppCompatActivity() {
     private val colorAccentAmber = Color.parseColor("#FBBF24")
     private val colorAccentDanger = Color.parseColor("#EF4444")
 
-    // Si es true, se muestra la vista de estado inteligente; si es false, se ve el panel de ajustes y actividad
     private var showingStatusScreen = true
 
-    // Contenedores principales
     private lateinit var onboardingContainer: LinearLayout
     private lateinit var statusScreenContainer: LinearLayout
     private lateinit var settingsPanelContainer: LinearLayout
 
-    // Controles del flujo inicial de protección
     private lateinit var tvOnboardingHint: TextView
     private lateinit var btnOpenBattery: Button
     private lateinit var cbBatteryAndRestrictedVerified: CheckBox
@@ -59,7 +61,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvAccessibilityStepStatus: TextView
     private lateinit var btnOpenAccessibility: Button
 
-    // Controles de la pantalla de estado inteligente
     private lateinit var tvStatusScreenBadge: TextView
     private lateinit var tvStatusHeadline: TextView
     private lateinit var tvStatusDetail: TextView
@@ -67,8 +68,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatusMetricCuts: TextView
     private lateinit var tvStatusMetricStreak: TextView
     private lateinit var btnQuickToggleStatus: Button
+    private lateinit var radarSphereView: RadarSphereView
+    private lateinit var tvRadarCaption: TextView
 
-    // Controles del panel de configuración y actividad (al tocar Ajustes arriba a la derecha)
     private lateinit var btnBackToStatus: Button
     private lateinit var switchProtection: Switch
     private lateinit var tvPanelStateLabel: TextView
@@ -133,6 +135,152 @@ class MainActivity : AppCompatActivity() {
         background = makePillDrawable(colorSurfaceAlt, colorBorder)
         setPadding(18, 6, 18, 6)
         setOnClickListener { onClick() }
+    }
+
+    /**
+     * Esfera circular tipo radar en la zona inferior: cuando está activa, los anillos
+     * se expanden dentro del límite circular y se desvanecen; al desactivar, pierde
+     * movimiento y queda en tono apagado sin color vivo.
+     */
+    private class RadarSphereView(context: Context) : View(context) {
+
+        private val activeColor = Color.parseColor("#CCFF00")
+        private val activeCoreFill = Color.parseColor("#182212")
+        private val inactiveFill = Color.parseColor("#14171E")
+        private val inactiveStroke = Color.parseColor("#2A303C")
+        private val inactiveRingColor = Color.parseColor("#3A4150")
+
+        private val sphereBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val sphereBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.2f
+        }
+        private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        private val clipCirclePath = Path()
+        private var isRadarActive = false
+        private var phase = 0f
+
+        private val radarAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 2_100L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                phase = anim.animatedValue as Float
+                invalidate()
+            }
+        }
+
+        fun setRadarActive(active: Boolean) {
+            if (isRadarActive == active) {
+                if (active && !radarAnimator.isStarted) {
+                    radarAnimator.start()
+                }
+                return
+            }
+            isRadarActive = active
+            if (active) {
+                if (!radarAnimator.isStarted) {
+                    radarAnimator.start()
+                } else if (radarAnimator.isPaused) {
+                    radarAnimator.resume()
+                }
+            } else {
+                radarAnimator.cancel()
+                phase = 0f
+            }
+            invalidate()
+        }
+
+        fun pauseAnimation() {
+            if (radarAnimator.isRunning) {
+                radarAnimator.pause()
+            }
+        }
+
+        fun resumeIfActive() {
+            if (isRadarActive && radarAnimator.isPaused) {
+                radarAnimator.resume()
+            } else if (isRadarActive && !radarAnimator.isStarted) {
+                radarAnimator.start()
+            }
+        }
+
+        fun releaseAnimation() {
+            radarAnimator.cancel()
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            val cx = w / 2f
+            val cy = h / 2f
+            val radius = (minOf(w, h) / 2f) - 4f
+            clipCirclePath.reset()
+            if (radius > 0f) {
+                clipCirclePath.addCircle(cx, cy, radius, Path.Direction.CW)
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val maxRadius = (minOf(width, height) / 2f) - 4f
+            if (maxRadius <= 4f) return
+
+            sphereBgPaint.color = if (isRadarActive) activeCoreFill else inactiveFill
+            canvas.drawCircle(cx, cy, maxRadius, sphereBgPaint)
+
+            val saveCount = canvas.save()
+            canvas.clipPath(clipCirclePath)
+
+            if (isRadarActive) {
+                val ringCount = 3
+                for (i in 0 until ringCount) {
+                    val progress = (phase + (i.toFloat() / ringCount)) % 1f
+                    val minR = maxRadius * 0.14f
+                    val radius = minR + (maxRadius - minR) * progress
+                    val alpha = ((1f - progress) * 195f).toInt().coerceIn(0, 255)
+
+                    ringPaint.color = activeColor
+                    ringPaint.alpha = alpha
+                    ringPaint.strokeWidth = 2.5f + (1f - progress) * 2f
+                    canvas.drawCircle(cx, cy, radius, ringPaint)
+                }
+
+                corePaint.color = activeColor
+                corePaint.alpha = 215
+                canvas.drawCircle(cx, cy, maxRadius * 0.11f, corePaint)
+            } else {
+                ringPaint.color = inactiveRingColor
+                ringPaint.alpha = 90
+                ringPaint.strokeWidth = 2f
+                canvas.drawCircle(cx, cy, maxRadius * 0.55f, ringPaint)
+
+                corePaint.color = inactiveRingColor
+                corePaint.alpha = 110
+                canvas.drawCircle(cx, cy, maxRadius * 0.10f, corePaint)
+            }
+
+            canvas.restoreToCount(saveCount)
+
+            sphereBorderPaint.color = if (isRadarActive) activeColor else inactiveStroke
+            sphereBorderPaint.alpha = if (isRadarActive) 220 else 255
+            canvas.drawCircle(cx, cy, maxRadius, sphereBorderPaint)
+        }
+
+        override fun onDetachedFromWindow() {
+            radarAnimator.cancel()
+            super.onDetachedFromWindow()
+        }
     }
 
     private fun showHowItWorksDialog() {
@@ -230,6 +378,23 @@ class MainActivity : AppCompatActivity() {
         ensureDefaultScrollLimit()
         syncSlidersFromPrefs()
         refreshUi()
+        if (::radarSphereView.isInitialized && showingStatusScreen) {
+            radarSphereView.resumeIfActive()
+        }
+    }
+
+    override fun onPause() {
+        if (::radarSphereView.isInitialized) {
+            radarSphereView.pauseAnimation()
+        }
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (::radarSphereView.isInitialized) {
+            radarSphereView.releaseAnimation()
+        }
+        super.onDestroy()
     }
 
     private fun buildOnboardingSection(
@@ -376,7 +541,6 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
         }
 
-        // Encabezado con botón de Ajustes arriba a la derecha
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -431,17 +595,16 @@ class MainActivity : AppCompatActivity() {
             letterSpacing = 0.14f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorTextSecondary)
-            setPadding(4, 0, 4, 18)
+            setPadding(4, 0, 4, 16)
         }
 
-        // Tarjeta principal de estado en buen estado y funcionando
         val heroCard = createCard(
             fillColor = colorSurfaceAlt,
             strokeColor = colorAccentLime,
-            paddingHoriz = 30,
-            paddingVert = 30
+            paddingHoriz = 28,
+            paddingVert = 24
         ).apply {
-            layoutParams = gap(16)
+            layoutParams = gap(18)
         }
 
         val tvShieldBadge = TextView(this).apply {
@@ -452,30 +615,30 @@ class MainActivity : AppCompatActivity() {
             setTextColor(colorAccentLime)
             background = makePillDrawable(colorSurface, colorAccentLime)
             setPadding(20, 8, 20, 8)
-            layoutParams = gap(16)
+            layoutParams = gap(14)
         }
 
         tvStatusHeadline = TextView(this).apply {
             text = "Servicio funcionando en buen estado"
-            textSize = 23f
+            textSize = 22f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorTextPrimary)
             setLineSpacing(4f, 1.12f)
-            setPadding(0, 0, 0, 8)
+            setPadding(0, 0, 0, 6)
         }
 
         tvStatusDetail = TextView(this).apply {
-            text = "AntiScroll está vigilando tus deslizamientos y listo para pausar cuando llegues al límite."
-            textSize = 14f
+            text = "AntiScroll está activo y vigilando tus deslizamientos con límite de 10."
+            textSize = 13f
             setLineSpacing(5f, 1.15f)
             setTextColor(colorTextSecondary)
-            setPadding(0, 0, 0, 22)
+            setPadding(0, 0, 0, 18)
         }
 
         val summaryStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            layoutParams = gap(22)
+            layoutParams = gap(18)
         }
 
         fun makeMiniMetric(valueView: TextView, label: String, marginEndPx: Int): LinearLayout {
@@ -483,7 +646,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 background = makeCardDrawable(colorSurface, colorBorder, 16f, 1)
-                setPadding(12, 14, 12, 14)
+                setPadding(12, 12, 12, 12)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginEnd = marginEndPx
                 }
@@ -517,13 +680,13 @@ class MainActivity : AppCompatActivity() {
         summaryStrip.addView(makeMiniMetric(tvStatusMetricCuts, "Cortes", 0))
 
         btnQuickToggleStatus = Button(this).apply {
-            text = "Pausar protección"
+            text = "Desactivar protección"
             textSize = 14f
             isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorTextPrimary)
             background = makeCardDrawable(colorSurface, colorBorder, 18f, 1)
-            setPadding(22, 20, 22, 20)
+            setPadding(22, 18, 22, 18)
             setOnClickListener {
                 val next = !getPrefs().getBoolean("enabled", true)
                 getPrefs().edit().putBoolean("enabled", next).apply()
@@ -537,9 +700,35 @@ class MainActivity : AppCompatActivity() {
         heroCard.addView(summaryStrip)
         heroCard.addView(btnQuickToggleStatus)
 
+        // Zona inferior: esfera de radar contenida en su círculo
+        val bottomRadarZone = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, 6, 0, 8)
+        }
+
+        val sphereSizePx = (resources.displayMetrics.density * 116f).toInt()
+        radarSphereView = RadarSphereView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(sphereSizePx, sphereSizePx).apply {
+                bottomMargin = 8
+            }
+        }
+
+        tvRadarCaption = TextView(this).apply {
+            text = "Radar activo"
+            textSize = 12f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorAccentLime)
+            gravity = Gravity.CENTER
+        }
+
+        bottomRadarZone.addView(radarSphereView)
+        bottomRadarZone.addView(tvRadarCaption)
+
         statusScreenContainer.addView(topBar)
         statusScreenContainer.addView(tvControlSubtitle)
         statusScreenContainer.addView(heroCard)
+        statusScreenContainer.addView(bottomRadarZone)
         root.addView(statusScreenContainer)
     }
 
@@ -583,7 +772,6 @@ class MainActivity : AppCompatActivity() {
         headerRow.addView(tvPanelTitle)
         headerRow.addView(btnBackToStatus)
 
-        // Tarjeta 1: Activar / desactivar protección y permisos
         val controlCard = createCard().apply {
             layoutParams = gap(16)
         }
@@ -637,7 +825,6 @@ class MainActivity : AppCompatActivity() {
         controlCard.addView(btnPanelBattery)
         controlCard.addView(btnPanelAccessibility)
 
-        // Tarjeta 2: Configuraciones de AntiScroll (límite por defecto: 10)
         val configCard = createCard().apply {
             layoutParams = gap(16)
         }
@@ -657,7 +844,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 4, 0, 6)
         }
         seekMaxScrolls = SeekBar(this).apply {
-            max = 28 // 2..30, por defecto 10
+            max = 28
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     val value = (progress + 2).coerceIn(2, 30)
@@ -677,7 +864,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 16, 0, 6)
         }
         seekCooldown = SeekBar(this).apply {
-            max = 35 // 250..2000 ms
+            max = 35
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     val ms = (250L + progress * 50L).coerceIn(250L, 2_000L)
@@ -696,7 +883,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 16, 0, 6)
         }
         seekResetWindow = SeekBar(this).apply {
-            max = 39 // 15..600 s
+            max = 39
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     val sec = (15L + progress * 15L).coerceIn(15L, 600L)
@@ -717,7 +904,6 @@ class MainActivity : AppCompatActivity() {
         configCard.addView(tvResetWindowLabel)
         configCard.addView(seekResetWindow)
 
-        // Tarjeta 3: Actividad / estadísticas detalladas + reinicio manual
         val statsCard = createCard()
 
         val tvStatsHeading = TextView(this).apply {
@@ -866,8 +1052,6 @@ class MainActivity : AppCompatActivity() {
             cbBatteryAndRestrictedVerified.isChecked = verifiedChecked
         }
 
-        // Si el servicio de accesibilidad ya está activo y lo previo está verificado,
-        // cerramos el bloque de configuración inicial y marcamos setup completado.
         if (a11yOk && (verifiedChecked || batteryOk)) {
             prefs.edit().putBoolean("setup_completed", true).apply()
         }
@@ -878,6 +1062,7 @@ class MainActivity : AppCompatActivity() {
             onboardingContainer.visibility = View.VISIBLE
             statusScreenContainer.visibility = View.GONE
             settingsPanelContainer.visibility = View.GONE
+            radarSphereView.setRadarActive(false)
 
             val canEnableAccessibility = verifiedChecked || batteryOk
             btnOpenAccessibility.isEnabled = canEnableAccessibility
@@ -890,7 +1075,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // Ya configurado: alterna entre pantalla de estado inteligente y panel de ajustes/actividad
         onboardingContainer.visibility = View.GONE
         if (showingStatusScreen) {
             statusScreenContainer.visibility = View.VISIBLE
@@ -906,6 +1090,9 @@ class MainActivity : AppCompatActivity() {
 
         refreshStatusMetricsOnly()
 
+        val radarActive = enabled && showingStatusScreen
+        radarSphereView.setRadarActive(radarActive)
+
         if (enabled) {
             tvStatusScreenBadge.text = "ACTIVO"
             tvStatusScreenBadge.setTextColor(colorBg)
@@ -914,6 +1101,8 @@ class MainActivity : AppCompatActivity() {
             tvStatusDetail.text = "AntiScroll está activo y vigilando tus deslizamientos con límite de ${getMaxScrolls()}."
             btnQuickToggleStatus.text = "Desactivar protección"
             tvPanelStateLabel.text = "Estado: Activo y funcionando"
+            tvRadarCaption.text = "Radar activo"
+            tvRadarCaption.setTextColor(colorAccentLime)
         } else {
             tvStatusScreenBadge.text = "PAUSADO"
             tvStatusScreenBadge.setTextColor(colorAccentAmber)
@@ -922,6 +1111,8 @@ class MainActivity : AppCompatActivity() {
             tvStatusDetail.text = "El servicio está vinculado, pero la protección está pausada. Puedes reactivarla cuando quieras."
             btnQuickToggleStatus.text = "Activar protección"
             tvPanelStateLabel.text = "Estado: Protección desactivada"
+            tvRadarCaption.text = "Radar inactivo"
+            tvRadarCaption.setTextColor(colorTextSecondary)
         }
 
         btnPanelBattery.text = if (batteryOk) {
