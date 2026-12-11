@@ -106,7 +106,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatCancels: TextView
     private lateinit var tvStatBlocks: TextView
     private lateinit var tvStatLastEvent: TextView
-    private lateinit var btnResetStats: Button
 
     private fun getPrefs(): SharedPreferences =
         getSharedPreferences(prefsName, Context.MODE_PRIVATE)
@@ -159,6 +158,77 @@ class MainActivity : AppCompatActivity() {
         setColor(fillColor)
         cornerRadius = 999f
         setStroke(strokeWidthPx, strokeColor)
+    }
+
+    private fun createFloatingAccordionCard(
+        titleUpper: String,
+        accentColor: Int,
+        initiallyExpanded: Boolean = false,
+        contentBuilder: (LinearLayout) -> Unit
+    ): LinearLayout {
+        val outerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeGradientCardDrawable(
+                topColor = colorSurfaceElevated,
+                bottomColor = colorSurface,
+                strokeColor = colorBorderStrong,
+                cornerRadiusPx = 28f,
+                strokeWidthPx = 2
+            )
+            setPadding(28, 22, 28, 22)
+        }
+
+        val bodyContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (initiallyExpanded) View.VISIBLE else View.GONE
+            setPadding(0, 18, 0, 4)
+        }
+
+        val tvChevron = TextView(this).apply {
+            text = if (initiallyExpanded) "▾" else "▸"
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(accentColor)
+        }
+
+        val headerButton = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = makeCardDrawable(colorInset, colorBorder, 18f, 1)
+            setPadding(20, 16, 20, 16)
+
+            val dot = View(this@MainActivity).apply {
+                background = makePillDrawable(accentColor, accentColor, 0)
+                layoutParams = LinearLayout.LayoutParams(10, 10).apply {
+                    marginEnd = 12
+                }
+            }
+
+            val tvTitle = TextView(this@MainActivity).apply {
+                text = titleUpper
+                textSize = 12f
+                letterSpacing = 0.1f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(colorTextPrimary)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            addView(dot)
+            addView(tvTitle)
+            addView(tvChevron)
+
+            setOnClickListener {
+                val expand = bodyContainer.visibility != View.VISIBLE
+                bodyContainer.visibility = if (expand) View.VISIBLE else View.GONE
+                tvChevron.text = if (expand) "▾" else "▸"
+            }
+        }
+
+        contentBuilder(bodyContainer)
+
+        outerCard.addView(headerButton)
+        outerCard.addView(bodyContainer)
+        return outerCard
     }
 
     private fun createSectionCard(
@@ -877,10 +947,7 @@ class MainActivity : AppCompatActivity() {
         headerRow.addView(tvPanelTitle)
         headerRow.addView(btnBackToStatus)
 
-        val controlCard = createSectionCard().apply {
-            layoutParams = gap(26)
-        }
-
+        // Bloque 1: ESTADO Y PERMISOS
         tvPanelStateLabel = TextView(this).apply {
             textSize = 16f
             setTypeface(typeface, Typeface.BOLD)
@@ -932,17 +999,21 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { openAccessibilitySettings() }
         }
 
-        controlCard.addView(createSectionEyebrow("Estado y permisos", colorAccentCyan))
-        controlCard.addView(tvPanelStateLabel)
-        controlCard.addView(tvPanelStateHint)
-        controlCard.addView(switchProtection)
-        controlCard.addView(btnPanelBattery)
-        controlCard.addView(btnPanelAccessibility)
-
-        val configCard = createSectionCard().apply {
-            layoutParams = gap(26)
+        val stateFloatingCard = createFloatingAccordionCard(
+            titleUpper = "ESTADO Y PERMISOS",
+            accentColor = colorAccentCyan,
+            initiallyExpanded = false
+        ) { body ->
+            body.addView(tvPanelStateLabel)
+            body.addView(tvPanelStateHint)
+            body.addView(switchProtection)
+            body.addView(btnPanelBattery)
+            body.addView(btnPanelAccessibility)
+        }.apply {
+            layoutParams = gap(20)
         }
 
+        // Bloque 2: PARÁMETROS DE DETECCIÓN
         fun makeSliderHeaderRow(labelView: TextView, pillView: TextView, topPadPx: Int): LinearLayout {
             return LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1023,23 +1094,28 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
-        configCard.addView(createSectionEyebrow("Parámetros de detección", colorAccentAmber))
-        configCard.addView(makeSliderHeaderRow(tvMaxScrollsLabel, tvMaxScrollsPill, 0))
-        configCard.addView(seekMaxScrolls)
-        configCard.addView(createDividerView(16, 16))
-        configCard.addView(makeSliderHeaderRow(tvCooldownLabel, tvCooldownPill, 0))
-        configCard.addView(seekCooldown)
-        configCard.addView(createDividerView(16, 16))
-        configCard.addView(makeSliderHeaderRow(tvResetWindowLabel, tvResetWindowPill, 0))
-        configCard.addView(seekResetWindow)
+        val paramsFloatingCard = createFloatingAccordionCard(
+            titleUpper = "PARÁMETROS DE DETECCIÓN",
+            accentColor = colorAccentAmber,
+            initiallyExpanded = false
+        ) { body ->
+            body.addView(makeSliderHeaderRow(tvMaxScrollsLabel, tvMaxScrollsPill, 0))
+            body.addView(seekMaxScrolls)
+            body.addView(createDividerView(16, 16))
+            body.addView(makeSliderHeaderRow(tvCooldownLabel, tvCooldownPill, 0))
+            body.addView(seekCooldown)
+            body.addView(createDividerView(16, 16))
+            body.addView(makeSliderHeaderRow(tvResetWindowLabel, tvResetWindowPill, 0))
+            body.addView(seekResetWindow)
+        }.apply {
+            layoutParams = gap(20)
+        }
 
-        val statsCard = createSectionCard()
-
+        // Bloque 3: ACTIVIDAD Y ESTADÍSTICAS
         val statsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = makeCardDrawable(colorInset, colorBorder, 20f, 1)
             setPadding(20, 18, 20, 18)
-            layoutParams = gap(20)
         }
 
         fun makeStatLine(title: String, valueView: TextView, valueColor: Int): LinearLayout {
@@ -1099,25 +1175,20 @@ class MainActivity : AppCompatActivity() {
         statsBox.addView(tvLastEventCaption)
         statsBox.addView(tvStatLastEvent)
 
-        btnResetStats = Button(this).apply {
-            text = "Reiniciar estadísticas"
-            textSize = 14f
-            isAllCaps = false
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorTextPrimary)
-            background = makeCardDrawable(colorSurfaceElevated, colorBorderStrong, 20f, 1)
-            setPadding(22, 20, 22, 20)
-            setOnClickListener { resetStatistics() }
+        val statsFloatingCard = createFloatingAccordionCard(
+            titleUpper = "ACTIVIDAD Y ESTADÍSTICAS",
+            accentColor = colorAccentLime,
+            initiallyExpanded = false
+        ) { body ->
+            body.addView(statsBox)
+        }.apply {
+            layoutParams = gap(12)
         }
 
-        statsCard.addView(createSectionEyebrow("Actividad y estadísticas", colorAccentLime))
-        statsCard.addView(statsBox)
-        statsCard.addView(btnResetStats)
-
         settingsPanelContainer.addView(headerRow)
-        settingsPanelContainer.addView(controlCard)
-        settingsPanelContainer.addView(configCard)
-        settingsPanelContainer.addView(statsCard)
+        settingsPanelContainer.addView(stateFloatingCard)
+        settingsPanelContainer.addView(paramsFloatingCard)
+        settingsPanelContainer.addView(statsFloatingCard)
         root.addView(settingsPanelContainer)
     }
 
@@ -1191,122 +1262,6 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
             startActivity(Intent(Settings.ACTION_SETTINGS))
         }
-    }
-
-    private fun styleAlertDialog(dialog: AlertDialog, positiveColor: Int) {
-        dialog.window?.setBackgroundDrawable(
-            makeCardDrawable(colorDialogBg, colorBorderStrong, 28f, 2)
-        )
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(positiveColor)
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(colorTextSecondary)
-    }
-
-    private fun showStrictFinalResetDialog() {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(colorDialogBg)
-            setPadding(24, 16, 24, 8)
-        }
-
-        val dialog = AlertDialog.Builder(this)
-            .setView(container)
-            .setCancelable(false)
-            .setPositiveButton("Aceptar") { _, _ ->
-                executeStatisticsResetNow()
-            }
-            .setNegativeButton("Cancelar", null)
-            .create()
-
-        dialog.show()
-        styleAlertDialog(dialog, colorAccentAmber)
-    }
-
-    private fun showSecondResetConfirmationDialog() {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(colorDialogBg)
-            setPadding(44, 38, 44, 24)
-        }
-
-        val tvHeading = TextView(this).apply {
-            text = "Segunda confirmación"
-            textSize = 19f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorTextPrimary)
-            setPadding(0, 0, 0, 12)
-        }
-
-        val tvBody = TextView(this).apply {
-            text = "Si continúas, se borrarán tu racha, pausas, intentos de cancelar y cortes registrados. Perderás la referencia de cómo ha ido evolucionando tu uso."
-            textSize = 14f
-            setLineSpacing(5f, 1.18f)
-            setTextColor(colorTextSecondary)
-        }
-
-        container.addView(tvHeading)
-        container.addView(tvBody)
-
-        val dialog = AlertDialog.Builder(this)
-            .setView(container)
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Continuar") { _, _ ->
-                showStrictFinalResetDialog()
-            }
-            .create()
-
-        dialog.show()
-        styleAlertDialog(dialog, colorAccentAmber)
-    }
-
-    private fun resetStatistics() {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(colorDialogBg)
-            setPadding(44, 38, 44, 24)
-        }
-
-        val tvHeading = TextView(this).apply {
-            text = "Reiniciar estadísticas"
-            textSize = 19f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorTextPrimary)
-            setPadding(0, 0, 0, 12)
-        }
-
-        val tvBody = TextView(this).apply {
-            text = "Si reinicias las estadísticas no sabrás tu avance sobre cómo has usado bien la app. Es esencial contar con esta información para conocer el avance de cada usuario."
-            textSize = 14f
-            setLineSpacing(5f, 1.18f)
-            setTextColor(colorTextSecondary)
-        }
-
-        container.addView(tvHeading)
-        container.addView(tvBody)
-
-        val dialog = AlertDialog.Builder(this)
-            .setView(container)
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Reiniciar") { _, _ ->
-                showSecondResetConfirmationDialog()
-            }
-            .create()
-
-        dialog.show()
-        styleAlertDialog(dialog, colorAccentAmber)
-    }
-
-    private fun executeStatisticsResetNow() {
-        val now = System.currentTimeMillis()
-        getPrefs().edit()
-            .putBoolean("reset_requested", true)
-            .putInt("current_count", 0)
-            .putInt("total_blocks", 0)
-            .putInt("total_prompts", 0)
-            .putInt("total_cancels", 0)
-            .putString("last_status", "Estadísticas reiniciadas")
-            .putLong("last_ts", now)
-            .apply()
-        refreshUi()
     }
 
     private fun formatTimestamp(ts: Long): String {
