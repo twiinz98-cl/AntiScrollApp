@@ -5,27 +5,35 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 
 class ScrollBlockerService : AccessibilityService() {
 
     private var scrollCount = 0
     private var totalBlocks = 0
+    private var totalPromptsShown = 0
+    private var totalCancelsAttempted = 0
     private var lastCountTime = 0L
-    private var lastResetTime = 0L
+    private var lastActivityTime = 0L
     private var blockCooldownUntil = 0L
-    private var currentApp = ""
+    private var activeTargetPackage = ""
+    private var isPromptVisible = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
-    private var overlayBanner: TextView? = null
-    private var hideBannerRunnable: Runnable? = null
+    private var statusPillView: TextView? = null
+    private var dialogOverlayView: View? = null
+    private var hidePillRunnable: Runnable? = null
 
     private val targetPackages = setOf(
         "com.zhiliaoapp.musically",
@@ -38,36 +46,79 @@ class ScrollBlockerService : AccessibilityService() {
 
     private fun isProtectionEnabled(): Boolean = getPrefs().getBoolean("enabled", true)
 
-    private fun getMaxScrolls(): Int = getPrefs().getInt("max_scrolls", 5).coerceIn(2, 50)
+    private fun getMaxScrolls(): Int = getPrefs().getInt("max_scrolls", 5).coerceIn(2, 30)
 
-    private fun getCooldownMs(): Long = getPrefs().getLong("cooldown_ms", 650L)
+    private fun getCooldownMs(): Long = getPrefs().getLong("cooldown_ms", 650L).coerceIn(250L, 2_000L)
 
-    private fun getResetWindowMs(): Long = getPrefs().getLong("reset_window_ms", 120_000L)
+    private fun getResetWindowMs(): Long = getPrefs().getLong("reset_window_ms", 120_000L).coerceIn(15_000L, 600_000L)
 
-    private fun saveTelemetry(status: String) {
+    private fun friendlyAppName(pkg: String): String = when (pkg) {
+        "com.instagram.android" -> "Instagram"
+        "com.zhiliaoapp.musically", "com.ss.android.ugc.trill" -> "TikTok"
+        "com.google.android.youtube" -> "YouTube"
+        else -> "esta red social"
+    }
+
+    private fun estimatedSavedMinutes(maxScrolls: Int): Int {
+        // Estimación conservadora: ~35 segundos por ciclo de scrolls + evitación de racha extendida
+        val secondsSaved = (maxScrolls * 12) + 25
+        return (secondsSaved / 60).coerceAtLeast(1)
+    }
+
+    private fun syncResetFlagIfRequested(now: Long) {
+        val prefs = getPrefs()
+        if (prefs.getBoolean("reset_requested", false)) {
+            scrollCount = 0
+            totalBlocks = 0
+            totalPromptsShown = 0
+            totalCancelsAttempted = 0
+            lastCountTime = 0L
+            lastActivityTime = now
+            blockCooldownUntil = 0L
+            activeTargetPackage = ""
+            prefs.edit()
+                .putBoolean("reset_requested", false)
+                .putInt("current_count", 0)
+                .putInt("total_blocks", 0)
+                .putInt("total_prompts", 0)
+                .putInt("total_cancels", 0)
+                .putString("last_status", "Contadores reiniciados manualmente")
+                .putLong("last_ts", now)
+                .apply()
+        }
+    }
+
+    private fun saveTelemetry(status: String, lastMethod: String? = null) {
         try {
-            getPrefs().edit()
+            val editor = getPrefs().edit()
                 .putString("last_status", status)
                 .putInt("current_count", scrollCount)
                 .putInt("total_blocks", totalBlocks)
+                .putInt("total_prompts", totalPromptsShown)
+                .putInt("total_cancels", totalCancelsAttempted)
                 .putLong("last_ts", System.currentTimeMillis())
-                .apply()
+
+            if (lastMethod != null) {
+                editor.putString("last_cut_method", lastMethod)
+            }
+            editor.apply()
         } catch (_: Exception) {
         }
     }
 
-    private fun showLiveOverlay(text: String, bgColorHex: String = "#E618181B", durationMs: Long = 1100L) {
+    private fun showStatusPill(text: String, bgColorHex: String = "#E618181B", durationMs: Long = 1000L) {
+        if (isPromptVisible) return
         mainHandler.post {
             try {
                 if (windowManager == null) {
                     windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
                 }
 
-                if (overlayBanner == null) {
+                if (statusPillView == null) {
                     val tv = TextView(this).apply {
                         setTextColor(Color.WHITE)
-                        textSize = 14f
-                        setPadding(36, 18, 36, 18)
+                        textSize = 13f
+                        setPadding(34, 16, 34, 16)
                         gravity = Gravity.CENTER
                     }
 
@@ -85,7 +136,7 @@ class ScrollBlockerService : AccessibilityService() {
                     }
 
                     windowManager?.addView(tv, params)
-                    overlayBanner = tv
+                    statusPillView = tv
                 }
 
                 val shape = GradientDrawable().apply {
@@ -93,45 +144,282 @@ class ScrollBlockerService : AccessibilityService() {
                     cornerRadius = 40f
                 }
 
-                overlayBanner?.apply {
+                statusPillView?.apply {
                     background = shape
                     this.text = text
-                    visibility = TextView.VISIBLE
+                    visibility = View.VISIBLE
                 }
 
-                hideBannerRunnable?.let { mainHandler.removeCallbacks(it) }
+                hidePillRunnable?.let { mainHandler.removeCallbacks(it) }
                 val runnable = Runnable {
                     try {
-                        overlayBanner?.visibility = TextView.GONE
+                        statusPillView?.visibility = View.GONE
                     } catch (_: Exception) {
                     }
                 }
-                hideBannerRunnable = runnable
+                hidePillRunnable = runnable
                 mainHandler.postDelayed(runnable, durationMs)
             } catch (_: Exception) {
             }
         }
     }
 
-    private fun removeOverlay() {
+    private fun removeDialogCardOnly() {
+        try {
+            dialogOverlayView?.let { windowManager?.removeViewImmediate(it) }
+        } catch (_: Exception) {
+        } finally {
+            dialogOverlayView = null
+        }
+    }
+
+    private fun dismissAllDialogs() {
+        mainHandler.post {
+            removeDialogCardOnly()
+            isPromptVisible = false
+        }
+    }
+
+    private fun presentCenteredCard(
+        titleText: String,
+        bodyText: String,
+        acceptLabel: String,
+        cancelLabel: String,
+        accentColorHex: String,
+        onAccept: () -> Unit,
+        onCancel: () -> Unit
+    ) {
+        if (windowManager == null) {
+            windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        }
+
+        removeDialogCardOnly()
+
+        val backdrop = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#8C000000"))
+            setPadding(64, 64, 64, 64)
+        }
+
+        val cardShape = GradientDrawable().apply {
+            setColor(Color.parseColor("#F21C1C1E"))
+            cornerRadius = 44f
+            setStroke(2, Color.parseColor("#38FFFFFF"))
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = cardShape
+            setPadding(44, 48, 44, 36)
+        }
+
+        val titleView = TextView(this).apply {
+            text = titleText
+            textSize = 18f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 14)
+        }
+
+        val bodyView = TextView(this).apply {
+            text = bodyText
+            textSize = 14f
+            setLineSpacing(6f, 1.15f)
+            setTextColor(Color.parseColor("#E5E5EA"))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 32)
+        }
+
+        val buttonRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        val cancelShape = GradientDrawable().apply {
+            setColor(Color.parseColor("#2C2C2E"))
+            cornerRadius = 26f
+        }
+
+        val acceptShape = GradientDrawable().apply {
+            setColor(Color.parseColor(accentColorHex))
+            cornerRadius = 26f
+        }
+
+        val btnCancel = Button(this).apply {
+            text = cancelLabel
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FF9F0A"))
+            background = cancelShape
+            setPadding(32, 24, 32, 24)
+            setOnClickListener { onCancel() }
+        }
+
+        val btnAccept = Button(this).apply {
+            text = acceptLabel
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = acceptShape
+            setPadding(32, 24, 32, 24)
+            setOnClickListener { onAccept() }
+        }
+
+        val btnParams = LinearLayout.LayoutParams(
+            0,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            1f
+        ).apply {
+            setMargins(10, 0, 10, 0)
+        }
+
+        buttonRow.addView(btnCancel, btnParams)
+        buttonRow.addView(btnAccept, btnParams)
+
+        card.addView(titleView)
+        card.addView(bodyView)
+        card.addView(buttonRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        backdrop.addView(card, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_DIM_BEHIND,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            dimAmount = 0.40f
+            gravity = Gravity.CENTER
+        }
+
+        windowManager?.addView(backdrop, params)
+        dialogOverlayView = backdrop
+    }
+
+    private fun showStepOnePrompt(pkg: String, maxScrolls: Int) {
         mainHandler.post {
             try {
-                hideBannerRunnable?.let { mainHandler.removeCallbacks(it) }
-                overlayBanner?.let { windowManager?.removeViewImmediate(it) }
-            } catch (_: Exception) {
-            } finally {
-                overlayBanner = null
+                if (isPromptVisible) return@post
+                isPromptVisible = true
+                totalPromptsShown++
+                saveTelemetry("Alerta #1 mostrada en ${friendlyAppName(pkg)}")
+
+                hidePillRunnable?.let { mainHandler.removeCallbacks(it) }
+                statusPillView?.visibility = View.GONE
+
+                val appLabel = friendlyAppName(pkg)
+                val body = "Llegaste a $maxScrolls deslizamientos en $appLabel. " +
+                    "Cuidar tu tiempo y tu enfoque también es avanzar en lo que de verdad te importa. " +
+                    "¿Cerramos y volvemos a lo tuyo?"
+
+                presentCenteredCard(
+                    titleText = "Pausa en $appLabel",
+                    bodyText = body,
+                    acceptLabel = "Aceptar",
+                    cancelLabel = "Cancelar",
+                    accentColorHex = "#30D158",
+                    onAccept = {
+                        performCloseToHome(pkg, "Aceptó en alerta #1")
+                    },
+                    onCancel = {
+                        totalCancelsAttempted++
+                        showStepTwoStrictPrompt(pkg, maxScrolls)
+                    }
+                )
+            } catch (e: Exception) {
+                isPromptVisible = false
+                saveTelemetry("Error en alerta #1: ${e.message}")
             }
         }
     }
 
-    private fun forceHomeScreen(): Boolean {
+    private fun showStepTwoStrictPrompt(pkg: String, maxScrolls: Int) {
+        try {
+            val appLabel = friendlyAppName(pkg)
+            val savedMin = estimatedSavedMinutes(maxScrolls)
+            val strictMessage = "¿Estás seguro de cancelar el cierre de $appLabel?\n\n" +
+                "Seguir scrolleando afecta directamente las metas que te propones y consume atención valiosa. " +
+                "Si sueltas ahora, podrías ahorrar al menos ~$savedMin min en esta pausa y en poco tiempo verás resultados reales en tu día.\n\n" +
+                "Al final, es tu decisión."
+
+            presentCenteredCard(
+                titleText = "Piénsalo un segundo",
+                bodyText = strictMessage,
+                acceptLabel = "Cerrar ahora",
+                cancelLabel = "Seguir (mi decisión)",
+                accentColorHex = "#FF453A",
+                onAccept = {
+                    performCloseToHome(pkg, "Cerró tras segunda advertencia")
+                },
+                onCancel = {
+                    val now = System.currentTimeMillis()
+                    scrollCount = 0
+                    lastCountTime = now
+                    lastActivityTime = now
+                    blockCooldownUntil = now + 1_200L
+                    dismissAllDialogs()
+                    saveTelemetry("Canceló cierre en $appLabel (decisión del usuario)")
+                }
+            )
+            saveTelemetry("Alerta #2 rigurosa mostrada en $appLabel")
+        } catch (e: Exception) {
+            isPromptVisible = false
+            saveTelemetry("Error en alerta #2: ${e.message}")
+        }
+    }
+
+    private fun performCloseToHome(pkg: String, reasonPrefix: String) {
+        val now = System.currentTimeMillis()
+        scrollCount = 0
+        blockCooldownUntil = now + 2_200L
+        totalBlocks++
+        dismissAllDialogs()
+
+        mainHandler.postDelayed({
+            val (ok, method) = executeHomeCut()
+            saveTelemetry(
+                if (ok) "$reasonPrefix · Corte #$totalBlocks en $pkg ($method)"
+                else "Fallo al volver al inicio ($method)",
+                method
+            )
+        }, 100L)
+    }
+
+    private fun removeAllOverlays() {
+        mainHandler.post {
+            try {
+                hidePillRunnable?.let { mainHandler.removeCallbacks(it) }
+                hidePillRunnable = null
+                statusPillView?.let { windowManager?.removeViewImmediate(it) }
+            } catch (_: Exception) {
+            } finally {
+                statusPillView = null
+            }
+            removeDialogCardOnly()
+            isPromptVisible = false
+        }
+    }
+
+    private fun executeHomeCut(): Pair<Boolean, String> {
         val globalOk = try {
             performGlobalAction(GLOBAL_ACTION_HOME)
         } catch (_: Exception) {
             false
         }
-        if (globalOk) return true
+        if (globalOk) {
+            return true to "GLOBAL_ACTION_HOME"
+        }
 
         return try {
             val homeIntent = Intent(Intent.ACTION_MAIN).apply {
@@ -139,35 +427,49 @@ class ScrollBlockerService : AccessibilityService() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             startActivity(homeIntent)
-            true
+            true to "HOME_INTENT"
         } catch (_: Exception) {
-            false
+            false to "FAILED"
         }
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        val now = System.currentTimeMillis()
         scrollCount = 0
-        lastResetTime = System.currentTimeMillis()
+        lastActivityTime = now
+        activeTargetPackage = ""
+        isPromptVisible = false
         saveTelemetry("Servicio conectado y listo")
-        showLiveOverlay("AntiScroll ACTIVO (${getMaxScrolls()} scrolls)", "#E616A34A", 1600L)
+        showStatusPill("AntiScroll ACTIVO (${getMaxScrolls()} scrolls)", "#E616A34A", 1500L)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         try {
             val evt = event ?: return
+            val now = System.currentTimeMillis()
+
+            syncResetFlagIfRequested(now)
+
             if (!isProtectionEnabled()) return
+            if (isPromptVisible) return
 
             val pkg = evt.packageName?.toString() ?: return
-            if (pkg !in targetPackages) return
 
-            val now = System.currentTimeMillis()
+            if (pkg !in targetPackages) {
+                if (activeTargetPackage.isNotEmpty() && scrollCount > 0 && now >= blockCooldownUntil) {
+                    scrollCount = 0
+                    activeTargetPackage = ""
+                    saveTelemetry("Racha reiniciada al salir de app objetivo")
+                }
+                return
+            }
+
             if (now < blockCooldownUntil) return
 
-            if (pkg != currentApp || (now - lastResetTime > getResetWindowMs())) {
-                currentApp = pkg
+            if (activeTargetPackage != pkg || (lastActivityTime > 0L && now - lastActivityTime > getResetWindowMs())) {
                 scrollCount = 0
-                lastResetTime = now
+                activeTargetPackage = pkg
             }
 
             if (evt.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
@@ -175,29 +477,19 @@ class ScrollBlockerService : AccessibilityService() {
             if (now - lastCountTime < getCooldownMs()) return
 
             lastCountTime = now
-            lastResetTime = now
+            lastActivityTime = now
+            activeTargetPackage = pkg
             scrollCount++
 
             val max = getMaxScrolls()
 
             if (scrollCount >= max) {
                 scrollCount = 0
-                blockCooldownUntil = now + 2_000L
-                totalBlocks++
-
-                showLiveOverlay("LÍMITE ($max/$max) · VOLVIENDO AL INICIO", "#E6DC2626", 1300L)
-
-                mainHandler.postDelayed({
-                    removeOverlay()
-                    val ok = forceHomeScreen()
-                    saveTelemetry(
-                        if (ok) "Corte ejecutado en $pkg (Cortes: $totalBlocks)"
-                        else "Falló volver al inicio en $pkg"
-                    )
-                }, 120L)
+                blockCooldownUntil = now + 1_500L
+                showStepOnePrompt(pkg, max)
             } else {
                 val color = if (scrollCount >= max - 1) "#E6D97706" else "#E618181B"
-                showLiveOverlay("AntiScroll: $scrollCount / $max", color, 1000L)
+                showStatusPill("AntiScroll: $scrollCount / $max", color, 950L)
                 saveTelemetry("Scroll $scrollCount/$max en $pkg")
             }
         } catch (e: Exception) {
@@ -206,18 +498,18 @@ class ScrollBlockerService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        removeOverlay()
+        removeAllOverlays()
         saveTelemetry("Servicio interrumpido por el sistema")
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        removeOverlay()
+        removeAllOverlays()
         saveTelemetry("Servicio desvinculado")
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        removeOverlay()
+        removeAllOverlays()
         super.onDestroy()
     }
 }
