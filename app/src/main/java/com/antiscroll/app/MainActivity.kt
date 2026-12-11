@@ -640,7 +640,6 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // Fila superior con el botón Ajustes arriba a la derecha tal cual
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -663,8 +662,6 @@ class MainActivity : AppCompatActivity() {
 
         topBar.addView(btnSettingsTopRight)
 
-        // Bloque principal centrado:
-        // [SERVICIO OPERATIVO] -> Servicio funcionando -> AntiScroll está activo... -> [Desactivar protección]
         val heroCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -736,7 +733,6 @@ class MainActivity : AppCompatActivity() {
         heroCard.addView(tvStatusDetail)
         heroCard.addView(btnQuickToggleStatus)
 
-        // Zona inferior centrada: (RADAR) -> {AntiScroll activo} -> -monitoreo en tiempo real- -> [LIMITE] [RACHA] [CORTES]
         val bottomRadarZone = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -755,7 +751,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         tvRadarActiveBrace = TextView(this).apply {
-            text = "{AntiScroll activo}"
+            text = "AntiScroll activo"
             textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorAccentLime)
@@ -1197,7 +1193,109 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun styleAlertDialog(dialog: AlertDialog, positiveColor: Int) {
+        dialog.window?.setBackgroundDrawable(
+            makeCardDrawable(colorDialogBg, colorBorderStrong, 28f, 2)
+        )
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(positiveColor)
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(colorTextSecondary)
+    }
+
+    private fun showStrictFinalResetDialog() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(colorDialogBg)
+            setPadding(24, 16, 24, 8)
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(container)
+            .setCancelable(false)
+            .setPositiveButton("Aceptar") { _, _ ->
+                executeStatisticsResetNow()
+            }
+            .setNegativeButton("Cancelar", null)
+            .create()
+
+        dialog.show()
+        styleAlertDialog(dialog, colorAccentAmber)
+    }
+
+    private fun showSecondResetConfirmationDialog() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(colorDialogBg)
+            setPadding(44, 38, 44, 24)
+        }
+
+        val tvHeading = TextView(this).apply {
+            text = "Segunda confirmación"
+            textSize = 19f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextPrimary)
+            setPadding(0, 0, 0, 12)
+        }
+
+        val tvBody = TextView(this).apply {
+            text = "Si continúas, se borrarán tu racha, pausas, intentos de cancelar y cortes registrados. Perderás la referencia de cómo ha ido evolucionando tu uso."
+            textSize = 14f
+            setLineSpacing(5f, 1.18f)
+            setTextColor(colorTextSecondary)
+        }
+
+        container.addView(tvHeading)
+        container.addView(tvBody)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(container)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Continuar") { _, _ ->
+                showStrictFinalResetDialog()
+            }
+            .create()
+
+        dialog.show()
+        styleAlertDialog(dialog, colorAccentAmber)
+    }
+
     private fun resetStatistics() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(colorDialogBg)
+            setPadding(44, 38, 44, 24)
+        }
+
+        val tvHeading = TextView(this).apply {
+            text = "Reiniciar estadísticas"
+            textSize = 19f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextPrimary)
+            setPadding(0, 0, 0, 12)
+        }
+
+        val tvBody = TextView(this).apply {
+            text = "Si reinicias las estadísticas no sabrás tu avance sobre cómo has usado bien la app. Es esencial contar con esta información para conocer el avance de cada usuario."
+            textSize = 14f
+            setLineSpacing(5f, 1.18f)
+            setTextColor(colorTextSecondary)
+        }
+
+        container.addView(tvHeading)
+        container.addView(tvBody)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(container)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Reiniciar") { _, _ ->
+                showSecondResetConfirmationDialog()
+            }
+            .create()
+
+        dialog.show()
+        styleAlertDialog(dialog, colorAccentAmber)
+    }
+
+    private fun executeStatisticsResetNow() {
         val now = System.currentTimeMillis()
         getPrefs().edit()
             .putBoolean("reset_requested", true)
