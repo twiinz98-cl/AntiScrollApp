@@ -1,10 +1,13 @@
 package com.antiscroll.app
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
@@ -14,6 +17,8 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -29,6 +34,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        requestNotificationPermissionIfNeeded()
 
         val prefs = getPrefs()
 
@@ -70,7 +77,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val seekBar = SeekBar(this).apply {
-            max = 28 // rango 2 a 30
+            max = 28
             progress = savedMax - 2
             setPadding(0, 8, 0, 32)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -117,6 +124,22 @@ class MainActivity : AppCompatActivity() {
         root.addView(telemetryText)
 
         setContentView(root)
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    200
+                )
+            }
+        }
     }
 
     override fun onResume() {
