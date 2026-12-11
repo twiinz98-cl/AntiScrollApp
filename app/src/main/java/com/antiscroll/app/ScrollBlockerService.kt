@@ -10,13 +10,15 @@ import android.widget.Toast
 class ScrollBlockerService : AccessibilityService() {
 
     private var scrollCount = 0
+    private var totalBlocks = 0
     private var lastResetTime = 0L
-    private var lastCountedGestureTime = 0L
-    private var lastSignature = ""
+    private var lastCountTime = 0L
+    private var blockCooldownUntil = 0L
 
     private val maxScrolls = 5
     private val windowMillis = 60_000L
-    private val gestureCooldownMillis = 1_100L
+    private val scrollCooldownMillis = 650L
+    private val postBlockCooldownMillis = 2_000L
 
     private val targetPackages = setOf(
         "com.zhiliaoapp.musically",
@@ -27,22 +29,23 @@ class ScrollBlockerService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private fun saveDebugStatus(status: String) {
+    private fun recordState(status: String) {
         try {
             val prefs = getSharedPreferences("antiscroll_debug", Context.MODE_PRIVATE)
             prefs.edit()
                 .putString("last_status", status)
+                .putInt("scroll_count", scrollCount)
+                .putInt("total_blocks", totalBlocks)
                 .putLong("last_timestamp", System.currentTimeMillis())
                 .apply()
         } catch (_: Exception) {
         }
     }
 
-    private fun notifyUser(message: String, length: Int = Toast.LENGTH_SHORT) {
-        saveDebugStatus(message)
+    private fun showToastSafe(message: String, duration: Int = Toast.LENGTH_SHORT) {
         mainHandler.post {
             try {
-                Toast.makeText(applicationContext, message, length).show()
+                Toast.makeText(applicationContext, message, duration).show()
             } catch (_: Exception) {
             }
         }
@@ -50,8 +53,11 @@ class ScrollBlockerService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        lastResetTime = System.currentTimeMillis()
-        notifyUser("SERVICIO CONECTADO OK", Toast.LENGTH_LONG)
+        val now = System.currentTimeMillis()
+        lastResetTime = now
+        scrollCount = 0
+        recordState("Servicio conectado y listo")
+        showToastSafe("AntiScroll conectado", Toast.LENGTH_SHORT)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -60,48 +66,62 @@ class ScrollBlockerService : AccessibilityService() {
             val pkg = evt.packageName?.toString() ?: return
             if (pkg !in targetPackages) return
 
-            val type = evt.eventType
-            val isScrollLike =
-                type == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
-                type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
-                type == AccessibilityEvent.TYPE_VIEW_SELECTED
-
-            if (!isScrollLike) return
-
             val now = System.currentTimeMillis()
+            if (now < blockCooldownUntil) return
 
             if (now - lastResetTime > windowMillis) {
                 scrollCount = 0
                 lastResetTime = now
             }
 
-            // Evita contar múltiples sub-eventos de una misma animación o reproducción de video
-            if (now - lastCountedGestureTime < gestureCooldownMillis) return
-
-            // Para TYPE_WINDOW_CONTENT_CHANGED exigimos que cambie la firma de vista/texto o índice
-            val signature = "${pkg}|${evt.className}|${evt.fromIndex}|${evt.toIndex}|${evt.text?.joinToString()}"
-            if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && signature == lastSignature) {
-                return
+            val isCandidateEvent = when (evt.eventType) {
+                AccessibilityEvent.TYPE_VIEW_SCROLLED -> true
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> evt.source != null
+                AccessibilityEvent.TYPE_VIEW_SELECTED -> true
+                else -> false
             }
 
-            lastSignature = signature
-            lastCountedGestureTime = now
-            scrollCount++
+            if (!isCandidateEvent) return
+            if (now - lastCountTime < scrollCooldownMillis) return
 
-            notifyUser("Detectado ($pkg): $scrollCount/$maxScrolls")
+            lastCountTime = now
+            scrollCount++
 
             if (scrollCount >= maxScrolls) {
                 scrollCount = 0
                 lastResetTime = now
-                notifyUser("LIMITE ALCANZADO - SALIENDO", Toast.LENGTH_LONG)
-                performGlobalAction(GLOBAL_ACTION_HOME)
+                blockCooldownUntil = now + postBlockCooldownMillis
+                totalBlocks++
+
+                val homeOk = try {
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                } catch (_: Exception) {
+                    false
+                }
+
+                val msg = if (homeOk) {
+                    "Límite alcanzado en $pkg -> Enviado a inicio (Cortes: $totalBlocks)"
+                } else {
+                    "Límite alcanzado en $pkg -> GLOBAL_ACTION_HOME devolvió false (Cortes: $totalBlocks)"
+                }
+
+                recordState(msg)
+                showToastSafe("AntiScroll: límite alcanzado. Volviendo al inicio.", Toast.LENGTH_LONG)
+            } else {
+                recordState("Detectado en $pkg (evento ${evt.eventType}): $scrollCount/$maxScrolls")
+                showToastSafe("AntiScroll: $scrollCount/$maxScrolls", Toast.LENGTH_SHORT)
             }
         } catch (e: Exception) {
-            saveDebugStatus("ERROR: ${e.message}")
+            recordState("Error en onAccessibilityEvent: ${e.message}")
         }
     }
 
     override fun onInterrupt() {
-        saveDebugStatus("SERVICIO INTERRUMPIDO")
+        recordState("Servicio interrumpido por el sistema")
+    }
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        recordState("Servicio desvinculado por el sistema")
+        return super.onUnbind(intent)
     }
 }

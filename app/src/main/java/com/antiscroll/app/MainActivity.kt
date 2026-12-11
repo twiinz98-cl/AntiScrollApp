@@ -32,14 +32,14 @@ class MainActivity : AppCompatActivity() {
 
         val instructions = TextView(this).apply {
             text = "1. Activa 'AntiScroll' en Accesibilidad.\n" +
-                   "2. Abre TikTok, Instagram o YouTube y desliza 5 veces.\n" +
-                   "3. Al llegar a 5, te enviará al inicio."
+                "2. Abre TikTok, Instagram o YouTube y desliza 5 veces.\n" +
+                "3. Al llegar a 5, el servicio ejecutará volver al inicio."
             textSize = 15f
             setPadding(0, 0, 0, 32)
         }
 
         statusText = TextView(this).apply {
-            text = "Estado: esperando lectura..."
+            text = "Estado: cargando..."
             textSize = 14f
             setPadding(0, 0, 0, 32)
         }
@@ -52,9 +52,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         val btnRefresh = Button(this).apply {
-            text = "ACTUALIZAR ESTADO DEL SERVICIO"
+            text = "ACTUALIZAR ESTADO"
             setOnClickListener {
-                updateDebugStatus()
+                refreshStatus()
             }
         }
 
@@ -69,18 +69,24 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        updateDebugStatus()
+        refreshStatus()
     }
 
-    private fun updateDebugStatus() {
+    private fun refreshStatus() {
         val prefs = getSharedPreferences("antiscroll_debug", Context.MODE_PRIVATE)
-        val lastStatus = prefs.getString("last_status", "Sin eventos aún (el servicio no se ha conectado)")
+        val lastStatus = prefs.getString("last_status", "Sin registros todavía")
+        val count = prefs.getInt("scroll_count", 0)
+        val blocks = prefs.getInt("total_blocks", 0)
         val ts = prefs.getLong("last_timestamp", 0L)
+
         val timeStr = if (ts > 0L) {
             SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(ts))
         } else {
             "--:--:--"
         }
-        statusText.text = "Último registro ($timeStr):\n$lastStatus"
+
+        statusText.text = "Último registro ($timeStr):\n" +
+            "$lastStatus\n" +
+            "Contador actual: $count/5 | Cortes totales: $blocks"
     }
 }
