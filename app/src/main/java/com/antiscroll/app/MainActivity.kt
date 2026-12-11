@@ -16,6 +16,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -29,6 +30,7 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private val prefsName = "antiscroll_config"
+    private val defaultMaxScrolls = 10
 
     private val colorBg = Color.parseColor("#0F1115")
     private val colorSurface = Color.parseColor("#171A21")
@@ -41,25 +43,37 @@ class MainActivity : AppCompatActivity() {
     private val colorAccentAmber = Color.parseColor("#FBBF24")
     private val colorAccentDanger = Color.parseColor("#EF4444")
 
-    private var isSlidersExpanded = false
-    private var isExtendedStatsVisible = false
+    // Si es true, se muestra la vista de estado inteligente; si es false, se ve el panel de ajustes y actividad
+    private var showingStatusScreen = true
 
-    private lateinit var tvStatusBadge: TextView
-    private lateinit var tvHeroTitle: TextView
-    private lateinit var tvHeroSubtitle: TextView
-    private lateinit var tvProtectionStatus: TextView
-    private lateinit var btnPrimaryAction: Button
+    // Contenedores principales
+    private lateinit var onboardingContainer: LinearLayout
+    private lateinit var statusScreenContainer: LinearLayout
+    private lateinit var settingsPanelContainer: LinearLayout
+
+    // Controles del flujo inicial de protección
+    private lateinit var tvOnboardingHint: TextView
+    private lateinit var btnOpenBattery: Button
+    private lateinit var cbBatteryAndRestrictedVerified: CheckBox
+    private lateinit var accessibilityStepContainer: LinearLayout
+    private lateinit var tvAccessibilityStepStatus: TextView
+    private lateinit var btnOpenAccessibility: Button
+
+    // Controles de la pantalla de estado inteligente
+    private lateinit var tvStatusScreenBadge: TextView
+    private lateinit var tvStatusHeadline: TextView
+    private lateinit var tvStatusDetail: TextView
+    private lateinit var tvStatusMetricLimit: TextView
+    private lateinit var tvStatusMetricCuts: TextView
+    private lateinit var tvStatusMetricStreak: TextView
+    private lateinit var btnQuickToggleStatus: Button
+
+    // Controles del panel de configuración y actividad (al tocar Ajustes arriba a la derecha)
+    private lateinit var btnBackToStatus: Button
     private lateinit var switchProtection: Switch
-
-    private lateinit var tvPrepProgress: TextView
-    private lateinit var tvBatteryStatus: TextView
-    private lateinit var tvAccessibilityStatus: TextView
-
-    private lateinit var tvSummaryScrolls: TextView
-    private lateinit var tvSummaryCooldown: TextView
-    private lateinit var tvSummaryReset: TextView
-    private lateinit var btnToggleSliders: Button
-    private lateinit var slidersContainer: LinearLayout
+    private lateinit var tvPanelStateLabel: TextView
+    private lateinit var btnPanelBattery: Button
+    private lateinit var btnPanelAccessibility: Button
 
     private lateinit var tvMaxScrollsLabel: TextView
     private lateinit var tvCooldownLabel: TextView
@@ -68,15 +82,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var seekCooldown: SeekBar
     private lateinit var seekResetWindow: SeekBar
 
-    private lateinit var tvStatStreak: TextView
-    private lateinit var tvStatPrompts: TextView
-    private lateinit var tvStatCuts: TextView
-    private lateinit var tvExtendedStats: TextView
-    private lateinit var btnToggleStats: Button
+    private lateinit var tvStatsDetail: TextView
     private lateinit var btnResetStats: Button
 
     private fun getPrefs(): SharedPreferences =
         getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+
+    private fun ensureDefaultScrollLimit() {
+        val prefs = getPrefs()
+        if (!prefs.contains("max_scrolls")) {
+            prefs.edit().putInt("max_scrolls", defaultMaxScrolls).apply()
+        }
+    }
 
     private fun makeCardDrawable(
         fillColor: Int = colorSurface,
@@ -107,7 +124,7 @@ class MainActivity : AppCompatActivity() {
         setPadding(paddingHoriz, paddingVert, paddingHoriz, paddingVert)
     }
 
-    private fun createInfoBadgeButton(onClick: () -> Unit): TextView = TextView(this).apply {
+    private fun createInfoButton(onClick: () -> Unit): TextView = TextView(this).apply {
         text = "ⓘ"
         textSize = 15f
         setTypeface(typeface, Typeface.BOLD)
@@ -116,81 +133,6 @@ class MainActivity : AppCompatActivity() {
         background = makePillDrawable(colorSurfaceAlt, colorBorder)
         setPadding(18, 6, 18, 6)
         setOnClickListener { onClick() }
-    }
-
-    private fun showInfoDialog(
-        topicTitle: String,
-        currentValue: String? = null,
-        whatItDoes: String
-    ) {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(colorDialogBg)
-            setPadding(44, 38, 44, 28)
-        }
-
-        val tvTitle = TextView(this).apply {
-            text = topicTitle
-            textSize = 19f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorTextPrimary)
-            setPadding(0, 0, 0, if (currentValue != null) 10 else 16)
-        }
-
-        container.addView(tvTitle)
-
-        if (!currentValue.isNullOrBlank()) {
-            val tvValuePill = TextView(this).apply {
-                text = currentValue
-                textSize = 13f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(colorBg)
-                background = makePillDrawable(colorAccentLime, colorAccentLime)
-                setPadding(24, 8, 24, 8)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = 18
-                }
-            }
-            container.addView(tvValuePill)
-        }
-
-        val tvHeading = TextView(this).apply {
-            text = "¿PARA QUÉ SIRVE?"
-            textSize = 11f
-            letterSpacing = 0.1f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorAccentLime)
-            setPadding(0, 0, 0, 6)
-        }
-
-        val tvDesc = TextView(this).apply {
-            text = whatItDoes
-            textSize = 14f
-            setLineSpacing(6f, 1.18f)
-            setTextColor(colorTextPrimary)
-        }
-
-        container.addView(tvHeading)
-        container.addView(tvDesc)
-
-        val dialog = AlertDialog.Builder(this)
-            .setView(container)
-            .setPositiveButton("Entendido", null)
-            .create()
-
-        dialog.show()
-        dialog.window?.setBackgroundDrawable(
-            makeCardDrawable(
-                fillColor = colorDialogBg,
-                strokeColor = colorBorder,
-                cornerRadiusPx = 28f,
-                strokeWidthPx = 2
-            )
-        )
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(colorAccentLime)
     }
 
     private fun showHowItWorksDialog() {
@@ -205,75 +147,37 @@ class MainActivity : AppCompatActivity() {
             textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorTextPrimary)
-            setPadding(0, 0, 0, 6)
+            setPadding(0, 0, 0, 16)
         }
-
-        val tvSubtitle = TextView(this).apply {
-            text = "Guía rápida de funcionamiento"
-            textSize = 13f
-            setTextColor(colorTextSecondary)
-            setPadding(0, 0, 0, 20)
-        }
-
         container.addView(tvHeading)
-        container.addView(tvSubtitle)
 
         val steps = listOf(
             "1. AntiScroll detecta tus deslizamientos." to
-                "Observa el movimiento dentro de las aplicaciones seleccionadas para acompañarte sin invadir.",
+                "Observa los movimientos en las apps configuradas de forma discreta.",
             "2. Cuenta los movimientos que cumplen las condiciones establecidas." to
-                "Filtra toques sueltos, respeta el intervalo entre conteos y reinicia la racha si hay pausa.",
+                "Aplica intervalo mínimo, filtro de movimiento y reinicio por inactividad.",
             "3. Cuando alcanzas el límite, muestra una pausa." to
-                "Te avisa con una tarjeta clara para que decidas si cortas o sigues de forma consciente.",
-            "4. Puedes ajustar el comportamiento desde la pantalla principal." to
-                "Cambia el límite de deslizamientos, el intervalo o el tiempo de reinicio cuando lo necesites."
+                "Te presenta una pausa clara para decidir si cortas o continúas.",
+            "4. Puedes ajustar el comportamiento desde Ajustes." to
+                "Cambia el límite (10 por defecto), revisa actividad o pausa la protección."
         )
 
-        steps.forEachIndexed { index, (stepTitle, stepDesc) ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.TOP
-                setPadding(0, 0, 0, if (index < steps.lastIndex) 16 else 6)
-            }
-
-            val badge = TextView(this).apply {
-                text = "${index + 1}"
-                textSize = 12f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(colorBg)
-                gravity = Gravity.CENTER
-                background = makePillDrawable(colorAccentLime, colorAccentLime)
-                layoutParams = LinearLayout.LayoutParams(44, 44).apply {
-                    marginEnd = 16
-                    topMargin = 2
-                }
-            }
-
-            val textCol = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-
+        steps.forEachIndexed { idx, (title, desc) ->
             val tvStepTitle = TextView(this).apply {
-                text = stepTitle
+                text = title
                 textSize = 14f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(colorTextPrimary)
-                setPadding(0, 0, 0, 3)
+                setPadding(0, if (idx == 0) 0 else 12, 0, 3)
             }
-
             val tvStepDesc = TextView(this).apply {
-                text = stepDesc
+                text = desc
                 textSize = 13f
-                setLineSpacing(4f, 1.15f)
                 setTextColor(colorTextSecondary)
+                setLineSpacing(4f, 1.15f)
             }
-
-            textCol.addView(tvStepTitle)
-            textCol.addView(tvStepDesc)
-            row.addView(badge)
-            row.addView(textCol)
-            container.addView(row)
+            container.addView(tvStepTitle)
+            container.addView(tvStepDesc)
         }
 
         val dialog = AlertDialog.Builder(this)
@@ -283,18 +187,14 @@ class MainActivity : AppCompatActivity() {
 
         dialog.show()
         dialog.window?.setBackgroundDrawable(
-            makeCardDrawable(
-                fillColor = colorDialogBg,
-                strokeColor = colorBorder,
-                cornerRadiusPx = 28f,
-                strokeWidthPx = 2
-            )
+            makeCardDrawable(colorDialogBg, colorBorder, 28f, 2)
         )
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(colorAccentLime)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ensureDefaultScrollLimit()
 
         val scrollView = ScrollView(this).apply {
             setBackgroundColor(colorBg)
@@ -305,7 +205,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
         }
 
-        val gapParams = { bottom: Int ->
+        val gap = { bottom: Int ->
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -314,14 +214,40 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 1. Encabezado: AntiScroll + CONTROL INTELIGENTE + badge + ⓘ
-        val headerTopRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(4, 0, 4, 4)
+        buildOnboardingSection(root, gap)
+        buildStatusScreenSection(root, gap)
+        buildSettingsPanelSection(root, gap)
+
+        scrollView.addView(root)
+        setContentView(scrollView)
+
+        syncSlidersFromPrefs()
+        refreshUi()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ensureDefaultScrollLimit()
+        syncSlidersFromPrefs()
+        refreshUi()
+    }
+
+    private fun buildOnboardingSection(
+        root: LinearLayout,
+        gap: (Int) -> LinearLayout.LayoutParams
+    ) {
+        onboardingContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
         }
 
-        val tvAppName = TextView(this).apply {
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(4, 0, 4, 18)
+        }
+
+        val tvTitle = TextView(this).apply {
             text = "AntiScroll"
             textSize = 27f
             setTypeface(typeface, Typeface.BOLD)
@@ -329,12 +255,150 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        tvStatusBadge = TextView(this).apply {
-            text = "PENDIENTE"
+        val btnHelp = createInfoButton { showHowItWorksDialog() }
+
+        headerRow.addView(tvTitle)
+        headerRow.addView(btnHelp)
+
+        val mainCard = createCard(
+            fillColor = colorSurfaceAlt,
+            strokeColor = colorBorder,
+            paddingHoriz = 28,
+            paddingVert = 26
+        )
+
+        val tvSectionTag = TextView(this).apply {
+            text = "ACTIVAR TU PROTECCIÓN"
+            textSize = 11f
+            letterSpacing = 0.12f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorAccentLime)
+            setPadding(0, 0, 0, 8)
+        }
+
+        val tvCardTitle = TextView(this).apply {
+            text = "Activa tu protección"
+            textSize = 22f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextPrimary)
+            setPadding(0, 0, 0, 8)
+        }
+
+        tvOnboardingHint = TextView(this).apply {
+            text = "Coloca la batería sin restricciones (ahorro de batería) y habilita los ajustes restringidos para la app. Verifica ambos cuando lo hayas hecho para pasar a Accesibilidad."
+            textSize = 13f
+            setLineSpacing(5f, 1.15f)
+            setTextColor(colorTextSecondary)
+            setPadding(0, 0, 0, 18)
+        }
+
+        btnOpenBattery = Button(this).apply {
+            text = "Batería sin restricciones y ajustes"
+            textSize = 14f
+            isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorBg)
+            background = makeCardDrawable(colorAccentLime, colorAccentLime, 18f, 0)
+            setPadding(22, 22, 22, 22)
+            layoutParams = gap(14)
+            setOnClickListener { openBatteryAndAppSettings() }
+        }
+
+        val verifiedSaved = getPrefs().getBoolean("battery_and_restricted_verified", false)
+        cbBatteryAndRestrictedVerified = CheckBox(this).apply {
+            text = "Verifico que coloqué la batería sin restricciones y habilité los ajustes restringidos"
+            textSize = 13f
+            setTextColor(colorTextPrimary)
+            setPadding(14, 12, 14, 12)
+            background = makeCardDrawable(colorSurface, colorBorder, 16f, 1)
+            layoutParams = gap(18)
+            isChecked = verifiedSaved
+            setOnCheckedChangeListener { _, isChecked ->
+                getPrefs().edit().putBoolean("battery_and_restricted_verified", isChecked).apply()
+                refreshUi()
+            }
+        }
+
+        accessibilityStepContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeCardDrawable(colorSurface, colorBorder, 18f, 1)
+            setPadding(20, 18, 20, 18)
+        }
+
+        val tvStep2Title = TextView(this).apply {
+            text = "Habilitar Accesibilidad"
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextPrimary)
+            setPadding(0, 0, 0, 4)
+        }
+
+        tvAccessibilityStepStatus = TextView(this).apply {
+            text = "Primero verifica la batería sin restricciones y los ajustes restringidos."
+            textSize = 12f
+            setTextColor(colorTextSecondary)
+            setPadding(0, 0, 0, 14)
+        }
+
+        btnOpenAccessibility = Button(this).apply {
+            text = "Habilitar en Accesibilidad"
+            textSize = 14f
+            isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorBg)
+            background = makeCardDrawable(colorAccentLime, colorAccentLime, 18f, 0)
+            setPadding(22, 20, 22, 20)
+            setOnClickListener { openAccessibilitySettings() }
+        }
+
+        accessibilityStepContainer.addView(tvStep2Title)
+        accessibilityStepContainer.addView(tvAccessibilityStepStatus)
+        accessibilityStepContainer.addView(btnOpenAccessibility)
+
+        mainCard.addView(tvSectionTag)
+        mainCard.addView(tvCardTitle)
+        mainCard.addView(tvOnboardingHint)
+        mainCard.addView(btnOpenBattery)
+        mainCard.addView(cbBatteryAndRestrictedVerified)
+        mainCard.addView(accessibilityStepContainer)
+
+        onboardingContainer.addView(headerRow)
+        onboardingContainer.addView(mainCard)
+        root.addView(onboardingContainer)
+    }
+
+    private fun buildStatusScreenSection(
+        root: LinearLayout,
+        gap: (Int) -> LinearLayout.LayoutParams
+    ) {
+        statusScreenContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+
+        // Encabezado con botón de Ajustes arriba a la derecha
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(4, 0, 4, 4)
+        }
+
+        val tvBrandTitle = TextView(this).apply {
+            text = "AntiScroll"
+            textSize = 27f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextPrimary)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        tvStatusScreenBadge = TextView(this).apply {
+            text = "ACTIVO"
             textSize = 11f
             letterSpacing = 0.08f
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(20, 8, 20, 8)
+            setTextColor(colorBg)
+            background = makePillDrawable(colorAccentLime, colorAccentLime)
+            setPadding(18, 8, 18, 8)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -343,15 +407,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val btnHowItWorks = createInfoBadgeButton { showHowItWorksDialog() }.apply {
-            contentDescription = "¿Cómo funciona AntiScroll?"
+        val btnSettingsTopRight = Button(this).apply {
+            text = "⚙ Ajustes"
+            textSize = 12f
+            isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextPrimary)
+            background = makePillDrawable(colorSurfaceAlt, colorBorder)
+            setPadding(22, 10, 22, 10)
+            setOnClickListener {
+                showingStatusScreen = false
+                refreshUi()
+            }
         }
 
-        headerTopRow.addView(tvAppName)
-        headerTopRow.addView(tvStatusBadge)
-        headerTopRow.addView(btnHowItWorks)
+        topBar.addView(tvBrandTitle)
+        topBar.addView(tvStatusScreenBadge)
+        topBar.addView(btnSettingsTopRight)
 
-        val tvBrandSub = TextView(this).apply {
+        val tvControlSubtitle = TextView(this).apply {
             text = "CONTROL INTELIGENTE"
             textSize = 11f
             letterSpacing = 0.14f
@@ -360,70 +434,174 @@ class MainActivity : AppCompatActivity() {
             setPadding(4, 0, 4, 18)
         }
 
-        root.addView(headerTopRow)
-        root.addView(tvBrandSub)
-
-        // 2. Bloque principal: Tu protección + acción directa
+        // Tarjeta principal de estado en buen estado y funcionando
         val heroCard = createCard(
             fillColor = colorSurfaceAlt,
-            strokeColor = colorBorder,
-            paddingHoriz = 28,
-            paddingVert = 24
+            strokeColor = colorAccentLime,
+            paddingHoriz = 30,
+            paddingVert = 30
         ).apply {
-            layoutParams = gapParams(16)
+            layoutParams = gap(16)
         }
 
-        tvHeroTitle = TextView(this).apply {
-            text = "Tu protección"
-            textSize = 21f
+        val tvShieldBadge = TextView(this).apply {
+            text = "✓ SERVICIO OPERATIVO"
+            textSize = 11f
+            letterSpacing = 0.1f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorAccentLime)
+            background = makePillDrawable(colorSurface, colorAccentLime)
+            setPadding(20, 8, 20, 8)
+            layoutParams = gap(16)
+        }
+
+        tvStatusHeadline = TextView(this).apply {
+            text = "Servicio funcionando en buen estado"
+            textSize = 23f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorTextPrimary)
-            setPadding(0, 0, 0, 6)
+            setLineSpacing(4f, 1.12f)
+            setPadding(0, 0, 0, 8)
         }
 
-        tvHeroSubtitle = TextView(this).apply {
-            text = "Mantén el control. Controla cuánto contenido consumes antes de hacer una pausa."
-            textSize = 13f
+        tvStatusDetail = TextView(this).apply {
+            text = "AntiScroll está vigilando tus deslizamientos y listo para pausar cuando llegues al límite."
+            textSize = 14f
             setLineSpacing(5f, 1.15f)
             setTextColor(colorTextSecondary)
-            setPadding(0, 0, 0, 18)
+            setPadding(0, 0, 0, 22)
         }
 
-        val protectionStrip = LinearLayout(this).apply {
+        val summaryStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = gap(22)
+        }
+
+        fun makeMiniMetric(valueView: TextView, label: String, marginEndPx: Int): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = makeCardDrawable(colorSurface, colorBorder, 16f, 1)
+                setPadding(12, 14, 12, 14)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = marginEndPx
+                }
+
+                valueView.apply {
+                    textSize = 19f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(colorAccentLime)
+                    gravity = Gravity.CENTER
+                }
+
+                val tvLbl = TextView(this@MainActivity).apply {
+                    text = label
+                    textSize = 11f
+                    setTextColor(colorTextSecondary)
+                    gravity = Gravity.CENTER
+                    setPadding(0, 2, 0, 0)
+                }
+
+                addView(valueView)
+                addView(tvLbl)
+            }
+        }
+
+        tvStatusMetricLimit = TextView(this)
+        tvStatusMetricStreak = TextView(this)
+        tvStatusMetricCuts = TextView(this)
+
+        summaryStrip.addView(makeMiniMetric(tvStatusMetricLimit, "Límite", 8))
+        summaryStrip.addView(makeMiniMetric(tvStatusMetricStreak, "Racha", 8))
+        summaryStrip.addView(makeMiniMetric(tvStatusMetricCuts, "Cortes", 0))
+
+        btnQuickToggleStatus = Button(this).apply {
+            text = "Pausar protección"
+            textSize = 14f
+            isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextPrimary)
+            background = makeCardDrawable(colorSurface, colorBorder, 18f, 1)
+            setPadding(22, 20, 22, 20)
+            setOnClickListener {
+                val next = !getPrefs().getBoolean("enabled", true)
+                getPrefs().edit().putBoolean("enabled", next).apply()
+                refreshUi()
+            }
+        }
+
+        heroCard.addView(tvShieldBadge)
+        heroCard.addView(tvStatusHeadline)
+        heroCard.addView(tvStatusDetail)
+        heroCard.addView(summaryStrip)
+        heroCard.addView(btnQuickToggleStatus)
+
+        statusScreenContainer.addView(topBar)
+        statusScreenContainer.addView(tvControlSubtitle)
+        statusScreenContainer.addView(heroCard)
+        root.addView(statusScreenContainer)
+    }
+
+    private fun buildSettingsPanelSection(
+        root: LinearLayout,
+        gap: (Int) -> LinearLayout.LayoutParams
+    ) {
+        settingsPanelContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+
+        val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = makeCardDrawable(
-                fillColor = colorSurface,
-                strokeColor = colorBorder,
-                cornerRadiusPx = 18f,
-                strokeWidthPx = 1
-            )
-            setPadding(20, 14, 20, 14)
-            layoutParams = gapParams(16)
+            setPadding(4, 0, 4, 18)
         }
 
-        val protectionTextCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val tvPanelTitle = TextView(this).apply {
+            text = "Ajustes y actividad"
+            textSize = 24f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextPrimary)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        val tvProtectionLabel = TextView(this).apply {
-            text = "Protección"
+        btnBackToStatus = Button(this).apply {
+            text = "Estado ✓"
+            textSize = 12f
+            isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorBg)
+            background = makePillDrawable(colorAccentLime, colorAccentLime)
+            setPadding(20, 10, 20, 10)
+            setOnClickListener {
+                showingStatusScreen = true
+                refreshUi()
+            }
+        }
+
+        headerRow.addView(tvPanelTitle)
+        headerRow.addView(btnBackToStatus)
+
+        // Tarjeta 1: Activar / desactivar protección y permisos
+        val controlCard = createCard().apply {
+            layoutParams = gap(16)
+        }
+
+        tvPanelStateLabel = TextView(this).apply {
             textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorTextPrimary)
+            setPadding(0, 0, 0, 12)
         }
-
-        tvProtectionStatus = TextView(this).apply {
-            text = "Servicio no configurado"
-            textSize = 12f
-            setTextColor(colorTextSecondary)
-        }
-
-        protectionTextCol.addView(tvProtectionLabel)
-        protectionTextCol.addView(tvProtectionStatus)
 
         switchProtection = Switch(this).apply {
+            text = "Protección activa"
+            textSize = 15f
+            setTextColor(colorTextPrimary)
+            setPadding(18, 14, 18, 14)
+            background = makeCardDrawable(colorSurfaceAlt, colorBorder, 16f, 1)
+            layoutParams = gap(14)
             isChecked = getPrefs().getBoolean("enabled", true)
             setOnCheckedChangeListener { _, isChecked ->
                 getPrefs().edit().putBoolean("enabled", isChecked).apply()
@@ -431,310 +609,61 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        protectionStrip.addView(protectionTextCol)
-        protectionStrip.addView(switchProtection)
-
-        btnPrimaryAction = Button(this).apply {
-            text = "Configurar protección"
-            textSize = 14f
+        btnPanelBattery = Button(this).apply {
+            text = "Batería y ajustes restringidos"
+            textSize = 13f
             isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorBg)
-            background = makeCardDrawable(
-                fillColor = colorAccentLime,
-                strokeColor = colorAccentLime,
-                cornerRadiusPx = 18f,
-                strokeWidthPx = 0
-            )
-            setPadding(24, 22, 24, 22)
-            setOnClickListener { handlePrimaryAction() }
-        }
-
-        heroCard.addView(tvHeroTitle)
-        heroCard.addView(tvHeroSubtitle)
-        heroCard.addView(protectionStrip)
-        heroCard.addView(btnPrimaryAction)
-        root.addView(heroCard)
-
-        // 3. Preparación inicial (0/2 a 2/2) con burbujas de información al toque
-        val prepCard = createCard().apply {
-            layoutParams = gapParams(16)
-        }
-
-        val prepHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 14)
-        }
-
-        val tvPrepTitle = TextView(this).apply {
-            text = "Preparación inicial"
-            textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorTextPrimary)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-
-        tvPrepProgress = TextView(this).apply {
-            text = "0/2"
-            textSize = 12f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorAccentAmber)
-            background = makePillDrawable(colorSurfaceAlt, colorAccentAmber)
-            setPadding(18, 6, 18, 6)
-        }
-
-        prepHeader.addView(tvPrepTitle)
-        prepHeader.addView(tvPrepProgress)
-
-        val batteryRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = makeCardDrawable(
-                fillColor = colorSurfaceAlt,
-                strokeColor = colorBorder,
-                cornerRadiusPx = 18f,
-                strokeWidthPx = 1
-            )
-            setPadding(20, 16, 16, 16)
-            layoutParams = gapParams(12)
+            background = makeCardDrawable(colorSurfaceAlt, colorBorder, 16f, 1)
+            setPadding(18, 18, 18, 18)
+            layoutParams = gap(10)
             setOnClickListener { openBatteryAndAppSettings() }
         }
 
-        val batteryCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = 10
-            }
-        }
-
-        val tvBatteryTitle = TextView(this).apply {
-            text = "Batería y restricciones"
-            textSize = 14f
+        btnPanelAccessibility = Button(this).apply {
+            text = "Acceso a accesibilidad"
+            textSize = 13f
+            isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorTextPrimary)
-        }
-
-        tvBatteryStatus = TextView(this).apply {
-            text = "Permitir funcionamiento en segundo plano."
-            textSize = 12f
-            setTextColor(colorTextSecondary)
-        }
-
-        batteryCol.addView(tvBatteryTitle)
-        batteryCol.addView(tvBatteryStatus)
-
-        val btnInfoBattery = createInfoBadgeButton {
-            showInfoDialog(
-                topicTitle = "Ajustes restringidos y batería",
-                currentValue = "Segundo plano",
-                whatItDoes = "Permiten autorizar determinados ajustes de Android cuando el sistema los bloquea y evitan que MIUI/HyperOS detenga AntiScroll en segundo plano."
-            )
-        }
-
-        batteryRow.addView(batteryCol)
-        batteryRow.addView(btnInfoBattery)
-
-        val a11yRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = makeCardDrawable(
-                fillColor = colorSurfaceAlt,
-                strokeColor = colorBorder,
-                cornerRadiusPx = 18f,
-                strokeWidthPx = 1
-            )
-            setPadding(20, 16, 16, 16)
+            background = makeCardDrawable(colorSurfaceAlt, colorBorder, 16f, 1)
+            setPadding(18, 18, 18, 18)
             setOnClickListener { openAccessibilitySettings() }
         }
 
-        val a11yCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = 10
-            }
-        }
+        controlCard.addView(tvPanelStateLabel)
+        controlCard.addView(switchProtection)
+        controlCard.addView(btnPanelBattery)
+        controlCard.addView(btnPanelAccessibility)
 
-        val tvA11yTitle = TextView(this).apply {
-            text = "Accesibilidad"
-            textSize = 14f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorTextPrimary)
-        }
-
-        tvAccessibilityStatus = TextView(this).apply {
-            text = "Habilitar el servicio de protección."
-            textSize = 12f
-            setTextColor(colorTextSecondary)
-        }
-
-        a11yCol.addView(tvA11yTitle)
-        a11yCol.addView(tvAccessibilityStatus)
-
-        val btnInfoA11y = createInfoBadgeButton {
-            showInfoDialog(
-                topicTitle = "Accesibilidad",
-                currentValue = "Detección de scroll",
-                whatItDoes = "Permite detectar los deslizamientos en las aplicaciones seleccionadas para contar tu racha y mostrar la pausa cuando llegues al límite."
-            )
-        }
-
-        a11yRow.addView(a11yCol)
-        a11yRow.addView(btnInfoA11y)
-
-        prepCard.addView(prepHeader)
-        prepCard.addView(batteryRow)
-        prepCard.addView(a11yRow)
-        root.addView(prepCard)
-
-        // 4. Configuración resumida + desplegable + burbujas al toque
+        // Tarjeta 2: Configuraciones de AntiScroll (límite por defecto: 10)
         val configCard = createCard().apply {
-            layoutParams = gapParams(16)
+            layoutParams = gap(16)
         }
 
-        val configHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 14)
-        }
-
-        val tvConfigTitle = TextView(this).apply {
-            text = "Configuración"
-            textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorTextPrimary)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-
-        btnToggleSliders = Button(this).apply {
-            text = "Editar configuración"
-            textSize = 12f
-            isAllCaps = false
+        val tvConfigHeading = TextView(this).apply {
+            text = "CONFIGURACIÓN"
+            textSize = 11f
+            letterSpacing = 0.12f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorAccentLime)
-            background = makePillDrawable(colorSurfaceAlt, colorBorder)
-            setPadding(20, 10, 20, 10)
-            setOnClickListener {
-                isSlidersExpanded = !isSlidersExpanded
-                slidersContainer.visibility = if (isSlidersExpanded) View.VISIBLE else View.GONE
-                btnToggleSliders.text = if (isSlidersExpanded) "Ocultar ajustes" else "Editar configuración"
-            }
+            setPadding(0, 0, 0, 10)
         }
 
-        configHeader.addView(tvConfigTitle)
-        configHeader.addView(btnToggleSliders)
-
-        fun buildSummaryMetricRow(
-            labelText: String,
-            valueView: TextView,
-            onInfoClick: () -> Unit,
-            bottomMarginPx: Int
-        ): LinearLayout {
-            return LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = makeCardDrawable(
-                    fillColor = colorSurfaceAlt,
-                    strokeColor = colorBorder,
-                    cornerRadiusPx = 16f,
-                    strokeWidthPx = 1
-                )
-                setPadding(18, 12, 14, 12)
-                layoutParams = gapParams(bottomMarginPx)
-
-                val tvLbl = TextView(this@MainActivity).apply {
-                    text = labelText
-                    textSize = 13f
-                    setTextColor(colorTextSecondary)
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = 8
-                    }
-                }
-
-                valueView.apply {
-                    textSize = 13f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(colorTextPrimary)
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        marginEnd = 10
-                    }
-                }
-
-                addView(tvLbl)
-                addView(valueView)
-                addView(createInfoBadgeButton(onInfoClick))
-            }
-        }
-
-        tvSummaryScrolls = TextView(this)
-        tvSummaryCooldown = TextView(this)
-        tvSummaryReset = TextView(this)
-
-        val rowLimit = buildSummaryMetricRow(
-            labelText = "Límite de deslizamientos",
-            valueView = tvSummaryScrolls,
-            onInfoClick = {
-                showInfoDialog(
-                    topicTitle = "Límite de deslizamientos",
-                    currentValue = "${getMaxScrolls()} deslizamientos",
-                    whatItDoes = "Cuántos deslizamientos se permiten antes de mostrar una pausa."
-                )
-            },
-            bottomMarginPx = 10
-        )
-
-        val rowCooldown = buildSummaryMetricRow(
-            labelText = "Intervalo entre conteos",
-            valueView = tvSummaryCooldown,
-            onInfoClick = {
-                val ms = getCooldownMs()
-                showInfoDialog(
-                    topicTitle = "Intervalo entre conteos",
-                    currentValue = "$ms ms",
-                    whatItDoes = "Establece el tiempo mínimo que debe pasar antes de contar otro deslizamiento. Ayuda a evitar conteos demasiado seguidos."
-                )
-            },
-            bottomMarginPx = 10
-        )
-
-        val rowReset = buildSummaryMetricRow(
-            labelText = "Reinicio de racha",
-            valueView = tvSummaryReset,
-            onInfoClick = {
-                val sec = getResetWindowMs() / 1_000L
-                showInfoDialog(
-                    topicTitle = "Reinicio de racha",
-                    currentValue = "${sec} s",
-                    whatItDoes = "Cuánto tiempo sin actividad hace que la cuenta vuelva a cero."
-                )
-            },
-            bottomMarginPx = 4
-        )
-
-        slidersContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(4, 14, 4, 4)
-        }
-
-        val initialMaxScrolls = getPrefs().getInt("max_scrolls", 5).coerceIn(2, 30)
         tvMaxScrollsLabel = TextView(this).apply {
             textSize = 13f
             setTextColor(colorTextPrimary)
-            setPadding(0, 0, 0, 6)
+            setPadding(0, 4, 0, 6)
         }
         seekMaxScrolls = SeekBar(this).apply {
-            max = 28
-            progress = initialMaxScrolls - 2
+            max = 28 // 2..30, por defecto 10
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     val value = (progress + 2).coerceIn(2, 30)
                     tvMaxScrollsLabel.text = "Límite de deslizamientos: $value"
-                    tvSummaryScrolls.text = "$value"
                     getPrefs().edit().putInt("max_scrolls", value).apply()
+                    refreshStatusMetricsOnly()
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
@@ -742,20 +671,17 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
-        val initialCooldownMs = getPrefs().getLong("cooldown_ms", 650L).coerceIn(250L, 2_000L)
         tvCooldownLabel = TextView(this).apply {
             textSize = 13f
             setTextColor(colorTextPrimary)
-            setPadding(0, 14, 0, 6)
+            setPadding(0, 16, 0, 6)
         }
         seekCooldown = SeekBar(this).apply {
-            max = 35
-            progress = ((initialCooldownMs - 250L) / 50L).toInt().coerceIn(0, 35)
+            max = 35 // 250..2000 ms
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     val ms = (250L + progress * 50L).coerceIn(250L, 2_000L)
                     tvCooldownLabel.text = "Intervalo entre conteos: $ms ms"
-                    tvSummaryCooldown.text = "$ms ms"
                     getPrefs().edit().putLong("cooldown_ms", ms).apply()
                 }
 
@@ -764,21 +690,18 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
-        val initialResetWindowMs = getPrefs().getLong("reset_window_ms", 120_000L).coerceIn(15_000L, 600_000L)
         tvResetWindowLabel = TextView(this).apply {
             textSize = 13f
             setTextColor(colorTextPrimary)
-            setPadding(0, 14, 0, 6)
+            setPadding(0, 16, 0, 6)
         }
         seekResetWindow = SeekBar(this).apply {
-            max = 39
-            progress = (((initialResetWindowMs / 1_000L) - 15L) / 15L).toInt().coerceIn(0, 39)
+            max = 39 // 15..600 s
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val seconds = (15L + progress * 15L).coerceIn(15L, 600L)
-                    tvResetWindowLabel.text = "Reinicio de racha: ${seconds} s"
-                    tvSummaryReset.text = "${seconds} s"
-                    getPrefs().edit().putLong("reset_window_ms", seconds * 1_000L).apply()
+                    val sec = (15L + progress * 15L).coerceIn(15L, 600L)
+                    tvResetWindowLabel.text = "Reinicio de racha: ${sec} s"
+                    getPrefs().edit().putLong("reset_window_ms", sec * 1_000L).apply()
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
@@ -786,123 +709,33 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
-        slidersContainer.addView(tvMaxScrollsLabel)
-        slidersContainer.addView(seekMaxScrolls)
-        slidersContainer.addView(tvCooldownLabel)
-        slidersContainer.addView(seekCooldown)
-        slidersContainer.addView(tvResetWindowLabel)
-        slidersContainer.addView(seekResetWindow)
+        configCard.addView(tvConfigHeading)
+        configCard.addView(tvMaxScrollsLabel)
+        configCard.addView(seekMaxScrolls)
+        configCard.addView(tvCooldownLabel)
+        configCard.addView(seekCooldown)
+        configCard.addView(tvResetWindowLabel)
+        configCard.addView(seekResetWindow)
 
-        configCard.addView(configHeader)
-        configCard.addView(rowLimit)
-        configCard.addView(rowCooldown)
-        configCard.addView(rowReset)
-        configCard.addView(slidersContainer)
-        root.addView(configCard)
+        // Tarjeta 3: Actividad / estadísticas detalladas + reinicio manual
+        val statsCard = createCard()
 
-        // 5. Actividad compacta + ampliable + reinicio manual
-        val activityCard = createCard()
-
-        val activityHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 14)
-        }
-
-        val tvActivityTitle = TextView(this).apply {
-            text = "Actividad"
-            textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorTextPrimary)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-
-        btnToggleStats = Button(this).apply {
-            text = "Ver estadísticas completas →"
-            textSize = 12f
-            isAllCaps = false
+        val tvStatsHeading = TextView(this).apply {
+            text = "ACTIVIDAD Y ESTADÍSTICAS"
+            textSize = 11f
+            letterSpacing = 0.12f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorAccentLime)
-            background = GradientDrawable().apply {
-                setColor(Color.TRANSPARENT)
-            }
-            setPadding(8, 6, 4, 6)
-            setOnClickListener {
-                isExtendedStatsVisible = !isExtendedStatsVisible
-                tvExtendedStats.visibility = if (isExtendedStatsVisible) View.VISIBLE else View.GONE
-                btnToggleStats.text = if (isExtendedStatsVisible) {
-                    "Ocultar detalles ↑"
-                } else {
-                    "Ver estadísticas completas →"
-                }
-            }
+            setPadding(0, 0, 0, 10)
         }
 
-        activityHeader.addView(tvActivityTitle)
-        activityHeader.addView(btnToggleStats)
-
-        val metricsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutParams = gapParams(12)
-        }
-
-        fun buildMetricBox(valueView: TextView, caption: String, marginEndPx: Int): LinearLayout {
-            return LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                background = makeCardDrawable(
-                    fillColor = colorSurfaceAlt,
-                    strokeColor = colorBorder,
-                    cornerRadiusPx = 16f,
-                    strokeWidthPx = 1
-                )
-                setPadding(12, 14, 12, 14)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = marginEndPx
-                }
-
-                valueView.apply {
-                    textSize = 20f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(colorTextPrimary)
-                    gravity = Gravity.CENTER
-                }
-
-                val tvCaption = TextView(this@MainActivity).apply {
-                    text = caption
-                    textSize = 11f
-                    setTextColor(colorTextSecondary)
-                    gravity = Gravity.CENTER
-                    setPadding(0, 2, 0, 0)
-                }
-
-                addView(valueView)
-                addView(tvCaption)
-            }
-        }
-
-        tvStatStreak = TextView(this)
-        tvStatPrompts = TextView(this)
-        tvStatCuts = TextView(this)
-
-        metricsRow.addView(buildMetricBox(tvStatStreak, "Racha", 8))
-        metricsRow.addView(buildMetricBox(tvStatPrompts, "Pausas", 8))
-        metricsRow.addView(buildMetricBox(tvStatCuts, "Cortes", 0))
-
-        tvExtendedStats = TextView(this).apply {
-            visibility = View.GONE
-            textSize = 12f
-            setLineSpacing(5f, 1.15f)
+        tvStatsDetail = TextView(this).apply {
+            textSize = 13f
+            setLineSpacing(6f, 1.2f)
             setTextColor(colorTextSecondary)
-            background = makeCardDrawable(
-                fillColor = colorSurfaceAlt,
-                strokeColor = colorBorder,
-                cornerRadiusPx = 16f,
-                strokeWidthPx = 1
-            )
+            background = makeCardDrawable(colorSurfaceAlt, colorBorder, 16f, 1)
             setPadding(18, 14, 18, 14)
-            layoutParams = gapParams(14)
+            layoutParams = gap(14)
         }
 
         btnResetStats = Button(this).apply {
@@ -911,45 +744,44 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorTextPrimary)
-            background = makeCardDrawable(
-                fillColor = colorSurfaceAlt,
-                strokeColor = colorBorder,
-                cornerRadiusPx = 18f,
-                strokeWidthPx = 1
-            )
+            background = makeCardDrawable(colorSurfaceAlt, colorBorder, 16f, 1)
             setPadding(20, 18, 20, 18)
             setOnClickListener { resetStatistics() }
         }
 
-        activityCard.addView(activityHeader)
-        activityCard.addView(metricsRow)
-        activityCard.addView(tvExtendedStats)
-        activityCard.addView(btnResetStats)
-        root.addView(activityCard)
+        statsCard.addView(tvStatsHeading)
+        statsCard.addView(tvStatsDetail)
+        statsCard.addView(btnResetStats)
 
-        scrollView.addView(root)
-        setContentView(scrollView)
+        settingsPanelContainer.addView(headerRow)
+        settingsPanelContainer.addView(controlCard)
+        settingsPanelContainer.addView(configCard)
+        settingsPanelContainer.addView(statsCard)
+        root.addView(settingsPanelContainer)
+    }
 
-        val maxVal = (seekMaxScrolls.progress + 2).coerceIn(2, 30)
-        val cdVal = (250L + seekCooldown.progress * 50L).coerceIn(250L, 2_000L)
-        val rwVal = (15L + seekResetWindow.progress * 15L).coerceIn(15L, 600L)
+    private fun syncSlidersFromPrefs() {
+        val maxVal = getMaxScrolls()
+        val cdVal = getCooldownMs()
+        val rwVal = getResetWindowMs() / 1_000L
+
+        seekMaxScrolls.progress = (maxVal - 2).coerceIn(0, 28)
+        seekCooldown.progress = ((cdVal - 250L) / 50L).toInt().coerceIn(0, 35)
+        seekResetWindow.progress = ((rwVal - 15L) / 15L).toInt().coerceIn(0, 39)
+
         tvMaxScrollsLabel.text = "Límite de deslizamientos: $maxVal"
         tvCooldownLabel.text = "Intervalo entre conteos: $cdVal ms"
         tvResetWindowLabel.text = "Reinicio de racha: ${rwVal} s"
-
-        refreshUi()
     }
 
-    override fun onResume() {
-        super.onResume()
-        refreshUi()
-    }
+    private fun getMaxScrolls(): Int =
+        getPrefs().getInt("max_scrolls", defaultMaxScrolls).coerceIn(2, 30)
 
-    private fun getMaxScrolls(): Int = getPrefs().getInt("max_scrolls", 5).coerceIn(2, 30)
+    private fun getCooldownMs(): Long =
+        getPrefs().getLong("cooldown_ms", 650L).coerceIn(250L, 2_000L)
 
-    private fun getCooldownMs(): Long = getPrefs().getLong("cooldown_ms", 650L).coerceIn(250L, 2_000L)
-
-    private fun getResetWindowMs(): Long = getPrefs().getLong("reset_window_ms", 120_000L).coerceIn(15_000L, 600_000L)
+    private fun getResetWindowMs(): Long =
+        getPrefs().getLong("reset_window_ms", 120_000L).coerceIn(15_000L, 600_000L)
 
     private fun isAccessibilityServiceEnabled(): Boolean {
         val am = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
@@ -965,38 +797,23 @@ class MainActivity : AppCompatActivity() {
         return pm.isIgnoringBatteryOptimizations(packageName)
     }
 
-    private fun handlePrimaryAction() {
-        val a11yOk = isAccessibilityServiceEnabled()
-        val batteryOk = isIgnoringBatteryOptimizations()
-
-        when {
-            !batteryOk -> openBatteryAndAppSettings()
-            !a11yOk -> openAccessibilitySettings()
-            else -> {
-                val nextEnabled = !getPrefs().getBoolean("enabled", true)
-                getPrefs().edit().putBoolean("enabled", nextEnabled).apply()
-                refreshUi()
-            }
-        }
-    }
-
     private fun openBatteryAndAppSettings() {
         try {
             if (!isIgnoringBatteryOptimizations()) {
-                val ignoreBatteryIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                     data = Uri.parse("package:$packageName")
                 }
-                startActivity(ignoreBatteryIntent)
+                startActivity(intent)
                 return
             }
         } catch (_: Exception) {
         }
 
         try {
-            val detailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.parse("package:$packageName")
             }
-            startActivity(detailsIntent)
+            startActivity(details)
         } catch (_: Exception) {
             startActivity(Intent(Settings.ACTION_SETTINGS))
         }
@@ -1030,84 +847,94 @@ class MainActivity : AppCompatActivity() {
         return formatter.format(Date(ts))
     }
 
+    private fun refreshStatusMetricsOnly() {
+        val prefs = getPrefs()
+        tvStatusMetricLimit.text = "${getMaxScrolls()}"
+        tvStatusMetricStreak.text = "${prefs.getInt("current_count", 0)}"
+        tvStatusMetricCuts.text = "${prefs.getInt("total_blocks", 0)}"
+    }
+
     private fun refreshUi() {
         val prefs = getPrefs()
         val enabled = prefs.getBoolean("enabled", true)
         val a11yOk = isAccessibilityServiceEnabled()
         val batteryOk = isIgnoringBatteryOptimizations()
+        val verifiedChecked = cbBatteryAndRestrictedVerified.isChecked ||
+            prefs.getBoolean("battery_and_restricted_verified", false)
+
+        if (cbBatteryAndRestrictedVerified.isChecked != verifiedChecked) {
+            cbBatteryAndRestrictedVerified.isChecked = verifiedChecked
+        }
+
+        // Si el servicio de accesibilidad ya está activo y lo previo está verificado,
+        // cerramos el bloque de configuración inicial y marcamos setup completado.
+        if (a11yOk && (verifiedChecked || batteryOk)) {
+            prefs.edit().putBoolean("setup_completed", true).apply()
+        }
+
+        val setupCompleted = prefs.getBoolean("setup_completed", false) && a11yOk
+
+        if (!setupCompleted) {
+            onboardingContainer.visibility = View.VISIBLE
+            statusScreenContainer.visibility = View.GONE
+            settingsPanelContainer.visibility = View.GONE
+
+            val canEnableAccessibility = verifiedChecked || batteryOk
+            btnOpenAccessibility.isEnabled = canEnableAccessibility
+            btnOpenAccessibility.alpha = if (canEnableAccessibility) 1.0f else 0.45f
+            tvAccessibilityStepStatus.text = if (canEnableAccessibility) {
+                "Verificación lista. Toca aquí y activa AntiScroll en Accesibilidad."
+            } else {
+                "Primero coloca la batería sin restricciones y habilita los ajustes restringidos, luego marca la verificación."
+            }
+            return
+        }
+
+        // Ya configurado: alterna entre pantalla de estado inteligente y panel de ajustes/actividad
+        onboardingContainer.visibility = View.GONE
+        if (showingStatusScreen) {
+            statusScreenContainer.visibility = View.VISIBLE
+            settingsPanelContainer.visibility = View.GONE
+        } else {
+            statusScreenContainer.visibility = View.GONE
+            settingsPanelContainer.visibility = View.VISIBLE
+        }
 
         if (switchProtection.isChecked != enabled) {
             switchProtection.isChecked = enabled
         }
 
-        val completedSteps = (if (batteryOk) 1 else 0) + (if (a11yOk) 1 else 0)
-        tvPrepProgress.text = "$completedSteps/2"
-        if (completedSteps == 2) {
-            tvPrepProgress.setTextColor(colorBg)
-            tvPrepProgress.background = makePillDrawable(colorAccentLime, colorAccentLime)
+        refreshStatusMetricsOnly()
+
+        if (enabled) {
+            tvStatusScreenBadge.text = "ACTIVO"
+            tvStatusScreenBadge.setTextColor(colorBg)
+            tvStatusScreenBadge.background = makePillDrawable(colorAccentLime, colorAccentLime)
+            tvStatusHeadline.text = "Servicio funcionando en buen estado"
+            tvStatusDetail.text = "AntiScroll está activo y vigilando tus deslizamientos con límite de ${getMaxScrolls()}."
+            btnQuickToggleStatus.text = "Desactivar protección"
+            tvPanelStateLabel.text = "Estado: Activo y funcionando"
         } else {
-            tvPrepProgress.setTextColor(colorAccentAmber)
-            tvPrepProgress.background = makePillDrawable(colorSurfaceAlt, colorAccentAmber)
+            tvStatusScreenBadge.text = "PAUSADO"
+            tvStatusScreenBadge.setTextColor(colorAccentAmber)
+            tvStatusScreenBadge.background = makePillDrawable(colorSurfaceAlt, colorAccentAmber)
+            tvStatusHeadline.text = "Protección en pausa"
+            tvStatusDetail.text = "El servicio está vinculado, pero la protección está pausada. Puedes reactivarla cuando quieras."
+            btnQuickToggleStatus.text = "Activar protección"
+            tvPanelStateLabel.text = "Estado: Protección desactivada"
         }
 
-        tvBatteryStatus.text = if (batteryOk) {
-            "Segundo plano permitido."
+        btnPanelBattery.text = if (batteryOk) {
+            "Batería sin restricciones · Configurado"
         } else {
-            "Permitir funcionamiento en segundo plano."
+            "Batería sin restricciones y ajustes"
         }
 
-        tvAccessibilityStatus.text = if (a11yOk) {
-            "Servicio de protección activo."
+        btnPanelAccessibility.text = if (a11yOk) {
+            "Accesibilidad · Activo"
         } else {
-            "Habilitar el servicio de protección."
+            "Acceso a accesibilidad"
         }
-
-        when {
-            !a11yOk && !batteryOk -> {
-                tvStatusBadge.text = "PENDIENTE"
-                tvStatusBadge.setTextColor(colorAccentAmber)
-                tvStatusBadge.background = makePillDrawable(colorSurfaceAlt, colorAccentAmber)
-                tvProtectionStatus.text = "Servicio no configurado"
-                btnPrimaryAction.text = "Configurar protección"
-                btnPrimaryAction.setTextColor(colorBg)
-                btnPrimaryAction.background = makeCardDrawable(colorAccentLime, colorAccentLime, 18f, 0)
-            }
-            !a11yOk -> {
-                tvStatusBadge.text = "PENDIENTE"
-                tvStatusBadge.setTextColor(colorAccentAmber)
-                tvStatusBadge.background = makePillDrawable(colorSurfaceAlt, colorAccentAmber)
-                tvProtectionStatus.text = "Falta activar accesibilidad"
-                btnPrimaryAction.text = "Habilitar accesibilidad"
-                btnPrimaryAction.setTextColor(colorBg)
-                btnPrimaryAction.background = makeCardDrawable(colorAccentLime, colorAccentLime, 18f, 0)
-            }
-            !enabled -> {
-                tvStatusBadge.text = "PAUSADO"
-                tvStatusBadge.setTextColor(colorAccentDanger)
-                tvStatusBadge.background = makePillDrawable(colorSurfaceAlt, colorAccentDanger)
-                tvProtectionStatus.text = "Protección en pausa"
-                btnPrimaryAction.text = "Reanudar protección"
-                btnPrimaryAction.setTextColor(colorBg)
-                btnPrimaryAction.background = makeCardDrawable(colorAccentLime, colorAccentLime, 18f, 0)
-            }
-            else -> {
-                tvStatusBadge.text = "ACTIVO"
-                tvStatusBadge.setTextColor(colorBg)
-                tvStatusBadge.background = makePillDrawable(colorAccentLime, colorAccentLime)
-                tvProtectionStatus.text = "Protección activa y vigilando"
-                btnPrimaryAction.text = "Pausar protección"
-                btnPrimaryAction.setTextColor(colorTextPrimary)
-                btnPrimaryAction.background = makeCardDrawable(colorSurface, colorBorder, 18f, 1)
-            }
-        }
-
-        val maxVal = getMaxScrolls()
-        val cdVal = getCooldownMs()
-        val rwVal = getResetWindowMs() / 1_000L
-
-        tvSummaryScrolls.text = "$maxVal"
-        tvSummaryCooldown.text = "$cdVal ms"
-        tvSummaryReset.text = "${rwVal} s"
 
         val currentCount = prefs.getInt("current_count", 0)
         val totalPrompts = prefs.getInt("total_prompts", 0)
@@ -1116,12 +943,11 @@ class MainActivity : AppCompatActivity() {
         val lastStatus = prefs.getString("last_status", "Sin actividad aún") ?: "Sin actividad aún"
         val lastTs = formatTimestamp(prefs.getLong("last_ts", 0L))
 
-        tvStatStreak.text = "$currentCount"
-        tvStatPrompts.text = "$totalPrompts"
-        tvStatCuts.text = "$totalBlocks"
-
-        tvExtendedStats.text =
+        tvStatsDetail.text =
+            "Racha actual: $currentCount\n" +
+            "Pausas mostradas: $totalPrompts\n" +
             "Intentos de cancelar: $totalCancels\n" +
+            "Cortes realizados: $totalBlocks\n" +
             "Último evento ($lastTs): $lastStatus"
     }
 }
