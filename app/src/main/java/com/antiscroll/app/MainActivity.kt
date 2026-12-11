@@ -38,7 +38,6 @@ class MainActivity : AppCompatActivity() {
     private val prefsName = "antiscroll_config"
     private val defaultMaxScrolls = 10
 
-    // Paleta con mayor contraste, profundidad y acentos diferenciados
     private val colorBg = Color.parseColor("#0B0D12")
     private val colorSurface = Color.parseColor("#141821")
     private val colorSurfaceElevated = Color.parseColor("#1B202C")
@@ -53,9 +52,10 @@ class MainActivity : AppCompatActivity() {
     private val colorTextMuted = Color.parseColor("#64748B")
 
     private val colorAccentLime = Color.parseColor("#CCFF00")
+    private val colorLimeGradientStart = Color.parseColor("#CCFF00")
+    private val colorLimeGradientEnd = Color.parseColor("#65A30D")
     private val colorAccentCyan = Color.parseColor("#38BDF8")
     private val colorAccentAmber = Color.parseColor("#FBBF24")
-    private val colorAccentCoral = Color.parseColor("#FB7185")
 
     private var showingStatusScreen = true
 
@@ -72,16 +72,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnOpenAccessibility: Button
 
     // Controles de pantalla de estado
-    private lateinit var tvStatusScreenBadge: TextView
+    private lateinit var tvOperationalPill: TextView
     private lateinit var tvStatusHeadline: TextView
     private lateinit var tvStatusDetail: TextView
-    private lateinit var tvStatusMetricLimit: TextView
-    private lateinit var tvStatusMetricCuts: TextView
-    private lateinit var tvStatusMetricStreak: TextView
     private lateinit var btnQuickToggleStatus: Button
     private lateinit var radarSphereView: RadarSphereView
-    private lateinit var tvRadarCaption: TextView
-    private lateinit var tvRadarSubcaption: TextView
+    private lateinit var tvRadarActiveBrace: TextView
+    private lateinit var tvRadarRealtimeDash: TextView
+    private lateinit var tvStatusMetricLimit: TextView
+    private lateinit var tvStatusMetricStreak: TextView
+    private lateinit var tvStatusMetricCuts: TextView
 
     // Controles de ajustes y actividad
     private lateinit var btnBackToStatus: Button
@@ -141,6 +141,14 @@ class MainActivity : AppCompatActivity() {
     ).apply {
         cornerRadius = cornerRadiusPx
         setStroke(strokeWidthPx, strokeColor)
+    }
+
+    private fun makeLimeGradientPillDrawable(): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.LEFT_RIGHT,
+        intArrayOf(colorLimeGradientStart, colorLimeGradientEnd)
+    ).apply {
+        cornerRadius = 999f
+        setStroke(2, colorAccentLime)
     }
 
     private fun makePillDrawable(
@@ -217,11 +225,6 @@ class MainActivity : AppCompatActivity() {
         setOnClickListener { onClick() }
     }
 
-    /**
-     * Esfera de radar detallada en la zona inferior: retícula tenue, anillos de escala,
-     * ondas expansivas recortadas al círculo y borde técnico. Al desactivar la protección,
-     * pierde movimiento y pasa a tonos apagados sin color vivo.
-     */
     private class RadarSphereView(context: Context) : View(context) {
 
         private val activeWaveColor = Color.parseColor("#CCFF00")
@@ -332,7 +335,6 @@ class MainActivity : AppCompatActivity() {
             val saved = canvas.save()
             canvas.clipPath(clipPath)
 
-            // Retícula de radar y círculo punteado intermedio
             gridPaint.color = if (isRadarActive) activeGridColor else inactiveDetail
             gridPaint.alpha = if (isRadarActive) 150 else 95
             canvas.drawLine(cx - maxR, cy, cx + maxR, cy, gridPaint)
@@ -356,7 +358,6 @@ class MainActivity : AppCompatActivity() {
                     canvas.drawCircle(cx, cy, radius, wavePaint)
                 }
 
-                // Halo suave alrededor del centro
                 corePaint.color = activeWaveColor
                 corePaint.alpha = 45
                 canvas.drawCircle(cx, cy, maxR * 0.20f, corePaint)
@@ -451,6 +452,7 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
         }
 
         val gap = { bottom: Int ->
@@ -504,6 +506,7 @@ class MainActivity : AppCompatActivity() {
         onboardingContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
+            layoutParams = gap(0)
         }
 
         val headerRow = LinearLayout(this).apply {
@@ -629,35 +632,19 @@ class MainActivity : AppCompatActivity() {
     ) {
         statusScreenContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
             visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
         }
 
+        // Fila superior con el botón Ajustes arriba a la derecha tal cual
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(4, 0, 4, 4)
-        }
-
-        val tvBrandTitle = TextView(this).apply {
-            text = "AntiScroll"
-            textSize = 28f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorTextPrimary)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-
-        tvStatusScreenBadge = TextView(this).apply {
-            text = "ACTIVO"
-            textSize = 11f
-            letterSpacing = 0.08f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(18, 8, 18, 8)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                marginEnd = 10
-            }
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            layoutParams = gap(22)
         }
 
         val btnSettingsTopRight = Button(this).apply {
@@ -674,21 +661,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        topBar.addView(tvBrandTitle)
-        topBar.addView(tvStatusScreenBadge)
         topBar.addView(btnSettingsTopRight)
 
-        val tvControlSubtitle = TextView(this).apply {
-            text = "CONTROL INTELIGENTE"
-            textSize = 11f
-            letterSpacing = 0.14f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorTextMuted)
-            setPadding(4, 0, 4, 22)
-        }
-
+        // Bloque principal centrado:
+        // [SERVICIO OPERATIVO] -> Servicio funcionando -> AntiScroll está activo... -> [Desactivar protección]
         val heroCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
             background = makeGradientCardDrawable(
                 topColor = colorSurfaceElevated,
                 bottomColor = colorSurface,
@@ -697,26 +676,30 @@ class MainActivity : AppCompatActivity() {
                 strokeWidthPx = 2
             )
             setPadding(30, 28, 30, 28)
-            layoutParams = gap(28)
+            layoutParams = gap(26)
         }
 
-        val tvShieldBadge = TextView(this).apply {
+        tvOperationalPill = TextView(this).apply {
             text = "SERVICIO OPERATIVO"
             textSize = 11f
             letterSpacing = 0.1f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorAccentCyan)
-            background = makePillDrawable(colorInset, colorAccentCyan, 1)
-            setPadding(20, 8, 20, 8)
-            layoutParams = gap(16)
+            gravity = Gravity.CENTER
+            setPadding(24, 10, 24, 10)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = 18
+            }
         }
 
         tvStatusHeadline = TextView(this).apply {
-            text = "Servicio funcionando en buen estado"
-            textSize = 22f
+            text = "Servicio funcionando"
+            textSize = 23f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorTextPrimary)
-            setLineSpacing(4f, 1.14f)
+            gravity = Gravity.CENTER
             setPadding(0, 0, 0, 8)
         }
 
@@ -725,13 +708,81 @@ class MainActivity : AppCompatActivity() {
             textSize = 13f
             setLineSpacing(5f, 1.18f)
             setTextColor(colorTextSecondary)
+            gravity = Gravity.CENTER
             setPadding(0, 0, 0, 22)
+        }
+
+        btnQuickToggleStatus = Button(this).apply {
+            text = "Desactivar protección"
+            textSize = 14f
+            isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextPrimary)
+            background = makeCardDrawable(colorInset, colorBorderStrong, 20f, 2)
+            setPadding(24, 20, 24, 20)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setOnClickListener {
+                val next = !getPrefs().getBoolean("enabled", true)
+                getPrefs().edit().putBoolean("enabled", next).apply()
+                refreshUi()
+            }
+        }
+
+        heroCard.addView(tvOperationalPill)
+        heroCard.addView(tvStatusHeadline)
+        heroCard.addView(tvStatusDetail)
+        heroCard.addView(btnQuickToggleStatus)
+
+        // Zona inferior centrada: (RADAR) -> {AntiScroll activo} -> -monitoreo en tiempo real- -> [LIMITE] [RACHA] [CORTES]
+        val bottomRadarZone = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, 4, 0, 12)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val sphereSizePx = (resources.displayMetrics.density * 124f).toInt()
+        radarSphereView = RadarSphereView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(sphereSizePx, sphereSizePx).apply {
+                bottomMargin = 14
+            }
+        }
+
+        tvRadarActiveBrace = TextView(this).apply {
+            text = "{AntiScroll activo}"
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorAccentLime)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 4)
+        }
+
+        tvRadarRealtimeDash = TextView(this).apply {
+            text = "-monitoreo en tiempo real-"
+            textSize = 12f
+            setTextColor(colorTextSecondary)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = 22
+            }
         }
 
         val summaryStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            layoutParams = gap(22)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
         }
 
         fun makeMiniMetric(
@@ -743,7 +794,7 @@ class MainActivity : AppCompatActivity() {
             return LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background = makeCardDrawable(colorInset, colorBorder, 18f, 1)
+                background = makeCardDrawable(colorSurface, colorBorder, 18f, 1)
                 setPadding(12, 16, 12, 16)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginEnd = marginEndPx
@@ -759,6 +810,7 @@ class MainActivity : AppCompatActivity() {
                 val tvLbl = TextView(this@MainActivity).apply {
                     text = label
                     textSize = 11f
+                    setTypeface(typeface, Typeface.BOLD)
                     setTextColor(colorTextSecondary)
                     gravity = Gravity.CENTER
                     setPadding(0, 4, 0, 0)
@@ -773,67 +825,16 @@ class MainActivity : AppCompatActivity() {
         tvStatusMetricStreak = TextView(this)
         tvStatusMetricCuts = TextView(this)
 
-        summaryStrip.addView(makeMiniMetric(tvStatusMetricLimit, "Límite", colorAccentCyan, 10))
-        summaryStrip.addView(makeMiniMetric(tvStatusMetricStreak, "Racha", colorAccentLime, 10))
-        summaryStrip.addView(makeMiniMetric(tvStatusMetricCuts, "Cortes", colorAccentAmber, 0))
-
-        btnQuickToggleStatus = Button(this).apply {
-            text = "Desactivar protección"
-            textSize = 14f
-            isAllCaps = false
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorTextPrimary)
-            background = makeCardDrawable(colorInset, colorBorderStrong, 20f, 2)
-            setPadding(24, 20, 24, 20)
-            setOnClickListener {
-                val next = !getPrefs().getBoolean("enabled", true)
-                getPrefs().edit().putBoolean("enabled", next).apply()
-                refreshUi()
-            }
-        }
-
-        heroCard.addView(tvShieldBadge)
-        heroCard.addView(tvStatusHeadline)
-        heroCard.addView(tvStatusDetail)
-        heroCard.addView(summaryStrip)
-        heroCard.addView(btnQuickToggleStatus)
-
-        // Zona inferior con mayor respiro y esfera de radar detallada
-        val bottomRadarZone = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, 10, 0, 12)
-        }
-
-        val sphereSizePx = (resources.displayMetrics.density * 124f).toInt()
-        radarSphereView = RadarSphereView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(sphereSizePx, sphereSizePx).apply {
-                bottomMargin = 12
-            }
-        }
-
-        tvRadarCaption = TextView(this).apply {
-            text = "Radar activo"
-            textSize = 13f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorAccentLime)
-            gravity = Gravity.CENTER
-        }
-
-        tvRadarSubcaption = TextView(this).apply {
-            text = "Monitoreo en tiempo real"
-            textSize = 11f
-            setTextColor(colorTextMuted)
-            gravity = Gravity.CENTER
-            setPadding(0, 2, 0, 0)
-        }
+        summaryStrip.addView(makeMiniMetric(tvStatusMetricLimit, "LIMITE", colorAccentCyan, 10))
+        summaryStrip.addView(makeMiniMetric(tvStatusMetricStreak, "RACHA", colorAccentLime, 10))
+        summaryStrip.addView(makeMiniMetric(tvStatusMetricCuts, "CORTES", colorAccentAmber, 0))
 
         bottomRadarZone.addView(radarSphereView)
-        bottomRadarZone.addView(tvRadarCaption)
-        bottomRadarZone.addView(tvRadarSubcaption)
+        bottomRadarZone.addView(tvRadarActiveBrace)
+        bottomRadarZone.addView(tvRadarRealtimeDash)
+        bottomRadarZone.addView(summaryStrip)
 
         statusScreenContainer.addView(topBar)
-        statusScreenContainer.addView(tvControlSubtitle)
         statusScreenContainer.addView(heroCard)
         statusScreenContainer.addView(bottomRadarZone)
         root.addView(statusScreenContainer)
@@ -846,6 +847,7 @@ class MainActivity : AppCompatActivity() {
         settingsPanelContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
+            layoutParams = gap(0)
         }
 
         val headerRow = LinearLayout(this).apply {
@@ -868,7 +870,7 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorBg)
-            background = makePillDrawable(colorAccentLime, colorAccentLime, 0)
+            background = makeLimeGradientPillDrawable()
             setPadding(22, 10, 22, 10)
             setOnClickListener {
                 showingStatusScreen = true
@@ -879,7 +881,6 @@ class MainActivity : AppCompatActivity() {
         headerRow.addView(tvPanelTitle)
         headerRow.addView(btnBackToStatus)
 
-        // Bloque 1: Estado, interruptor y permisos con jerarquía clara
         val controlCard = createSectionCard().apply {
             layoutParams = gap(26)
         }
@@ -942,7 +943,6 @@ class MainActivity : AppCompatActivity() {
         controlCard.addView(btnPanelBattery)
         controlCard.addView(btnPanelAccessibility)
 
-        // Bloque 2: Configuración con cápsula de valor a la derecha y separadores
         val configCard = createSectionCard().apply {
             layoutParams = gap(26)
         }
@@ -1037,7 +1037,6 @@ class MainActivity : AppCompatActivity() {
         configCard.addView(makeSliderHeaderRow(tvResetWindowLabel, tvResetWindowPill, 0))
         configCard.addView(seekResetWindow)
 
-        // Bloque 3: Actividad y estadísticas en filas limpias + botón reinicio
         val statsCard = createSectionCard()
 
         val statsBox = LinearLayout(this).apply {
@@ -1279,29 +1278,31 @@ class MainActivity : AppCompatActivity() {
         radarSphereView.setRadarActive(radarActive)
 
         if (enabled) {
-            tvStatusScreenBadge.text = "ACTIVO"
-            tvStatusScreenBadge.setTextColor(colorBg)
-            tvStatusScreenBadge.background = makePillDrawable(colorAccentLime, colorAccentLime, 0)
-            tvStatusHeadline.text = "Servicio funcionando en buen estado"
+            tvOperationalPill.text = "SERVICIO OPERATIVO"
+            tvOperationalPill.setTextColor(colorBg)
+            tvOperationalPill.background = makeLimeGradientPillDrawable()
+            tvStatusHeadline.text = "Servicio funcionando"
             tvStatusDetail.text = "AntiScroll está activo y vigilando tus deslizamientos con límite de ${getMaxScrolls()}."
             btnQuickToggleStatus.text = "Desactivar protección"
             tvPanelStateLabel.text = "Protección activa y funcionando"
             tvPanelStateHint.text = "Servicio vinculado · Límite actual: ${getMaxScrolls()} deslizamientos"
-            tvRadarCaption.text = "Radar activo"
-            tvRadarCaption.setTextColor(colorAccentLime)
-            tvRadarSubcaption.text = "Monitoreo en tiempo real"
+            tvRadarActiveBrace.text = "{AntiScroll activo}"
+            tvRadarActiveBrace.setTextColor(colorAccentLime)
+            tvRadarRealtimeDash.text = "-monitoreo en tiempo real-"
+            tvRadarRealtimeDash.setTextColor(colorTextSecondary)
         } else {
-            tvStatusScreenBadge.text = "PAUSADO"
-            tvStatusScreenBadge.setTextColor(colorAccentAmber)
-            tvStatusScreenBadge.background = makePillDrawable(colorSurfaceElevated, colorAccentAmber, 2)
-            tvStatusHeadline.text = "Protección en pausa"
-            tvStatusDetail.text = "El servicio está vinculado, pero la protección está pausada. Puedes reactivarla cuando quieras."
+            tvOperationalPill.text = "PROTECCIÓN EN PAUSA"
+            tvOperationalPill.setTextColor(colorAccentAmber)
+            tvOperationalPill.background = makePillDrawable(colorInset, colorAccentAmber, 2)
+            tvStatusHeadline.text = "Servicio en pausa"
+            tvStatusDetail.text = "AntiScroll está en pausa y no está vigilando deslizamientos con límite de ${getMaxScrolls()}."
             btnQuickToggleStatus.text = "Activar protección"
             tvPanelStateLabel.text = "Protección en pausa"
             tvPanelStateHint.text = "El conteo y las pausas están detenidos temporalmente"
-            tvRadarCaption.text = "Radar inactivo"
-            tvRadarCaption.setTextColor(colorTextMuted)
-            tvRadarSubcaption.text = "Protección desactivada"
+            tvRadarActiveBrace.text = "{AntiScroll inactivo}"
+            tvRadarActiveBrace.setTextColor(colorTextMuted)
+            tvRadarRealtimeDash.text = "-monitoreo detenido-"
+            tvRadarRealtimeDash.setTextColor(colorTextMuted)
         }
 
         btnPanelBattery.text = if (batteryOk) {
