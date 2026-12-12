@@ -131,106 +131,58 @@ class MainActivity : AppCompatActivity() {
         val category: String,
         val name: String,
         val cost: Int,
-        val accentHex: String
+        val accentHex: String,
+        val shapeStyle: String
     )
 
     private data class EquippedVisuals(
         val ropaColor: Int? = null,
+        val ropaShape: String = "hoodie",
         val accesorioColor: Int? = null,
+        val accesorioShape: String = "visor",
         val mascotaColor: Int? = null,
-        val lobbyColor: Int? = null
+        val mascotaShape: String = "bot",
+        val lobbyColor: Int? = null,
+        val lobbyShape: String = "lamp"
     )
 
-    private val lobbyCatalog: List<LobbyItem> = buildLobbyCatalog()
+    // 25 ítems únicos distribuidos en exactamente 5 páginas (5 ítems por página: 1/5 a 5/5)
+    private val lobbyCatalog: List<LobbyItem> = listOf(
+        // Página 1/5
+        LobbyItem("hoodie_lime", "Ropa", "Polerón Lima", 30, "#CCFF00", "hoodie"),
+        LobbyItem("visor_cyan", "Accesorio", "Visor Cian", 45, "#38BDF8", "visor"),
+        LobbyItem("pet_bot", "Mascota", "Compañero Chip", 70, "#FBBF24", "bot"),
+        LobbyItem("lamp_zen", "Lobby", "Lámpara Ámbar", 95, "#F59E0B", "lamp"),
+        LobbyItem("windbreaker_mint", "Ropa", "Cortavientos Menta", 110, "#34D399", "jacket"),
 
-    private fun buildLobbyCatalog(): List<LobbyItem> {
-        val items = mutableListOf<LobbyItem>()
-        val usedNames = HashSet<String>()
+        // Página 2/5
+        LobbyItem("mask_prism", "Accesorio", "Antifaz Prismático", 125, "#A78BFA", "mask"),
+        LobbyItem("fox_spark", "Mascota", "Zorro Chispa", 140, "#FB923C", "fox"),
+        LobbyItem("bonsai_calm", "Lobby", "Bonsái Tranquilo", 155, "#4ADE80", "bonsai"),
+        LobbyItem("cardigan_cobalt", "Ropa", "Cardigan Cobalto", 170, "#60A5FA", "cardigan"),
+        LobbyItem("headset_sonic", "Accesorio", "Auricular Sónico", 185, "#22D3EE", "headset"),
 
-        fun addUnique(id: String, category: String, name: String, cost: Int, accentHex: String) {
-            if (usedNames.add(name)) {
-                items.add(LobbyItem(id, category, name, cost, accentHex))
-            }
-        }
+        // Página 3/5
+        LobbyItem("owl_pixel", "Mascota", "Búho Píxel", 200, "#FACC15", "owl"),
+        LobbyItem("shelf_oak", "Lobby", "Estante Roble", 215, "#D97706", "shelf"),
+        LobbyItem("parka_ember", "Ropa", "Parka Brasas", 230, "#F87171", "parka"),
+        LobbyItem("monocle_quartz", "Accesorio", "Monóculo Cuarzo", 245, "#E879F9", "monocle"),
+        LobbyItem("gecko_drift", "Mascota", "Gecko Deriva", 260, "#2DD4BF", "gecko"),
 
-        // Ítems insignia originales (sin duplicados posteriores)
-        addUnique("hoodie_lime", "Ropa", "Polerón Lima", 30, "#CCFF00")
-        addUnique("visor_cyan", "Accesorio", "Visor Cian", 45, "#38BDF8")
-        addUnique("pet_bot", "Mascota", "Compañero Chip", 70, "#FBBF24")
-        addUnique("lamp_zen", "Lobby", "Lámpara Ámbar", 95, "#F59E0B")
+        // Página 4/5
+        LobbyItem("rug_dune", "Lobby", "Tapete Duna", 275, "#EAB308", "rug"),
+        LobbyItem("poncho_aurora", "Ropa", "Poncho Aurora", 290, "#C084FC", "poncho"),
+        LobbyItem("band_orbit", "Accesorio", "Cintillo Órbita", 305, "#38BDF8", "band"),
+        LobbyItem("panda_mochi", "Mascota", "Panda Mochi", 320, "#F8FAFC", "panda"),
+        LobbyItem("clock_solstice", "Lobby", "Reloj Solsticio", 335, "#FBBF24", "clock"),
 
-        val ropaPiezas = listOf(
-            "Cortavientos", "Camisa", "Cardigan", "Parka", "Poncho",
-            "Gabardina", "Jersey", "Bomber", "Túnica", "Cazadora"
-        )
-        val ropaEstilos = listOf(
-            "Nebulosa", "Ártico", "Solar", "Grafito", "Esmeralda",
-            "Brisa", "Cobre", "Índigo", "Arena", "Cobalto", "Menta", "Ocaso"
-        )
-
-        val accesorioPiezas = listOf(
-            "Antifaz", "Auricular", "Diadema", "Monóculo", "Cintillo",
-            "Collar", "Choker", "Broche", "Pín", "Fular"
-        )
-        val accesorioEstilos = listOf(
-            "Prismático", "Láser", "Sónico", "Cuarzo", "Orbit",
-            "Delta", "Voltio", "Cromo", "Éter", "Pulsar", "Vértice", "Nébula"
-        )
-
-        val mascotaPiezas = listOf(
-            "Zorro", "Búho", "Erizo", "Gecko", "Panda",
-            "Lince", "Pinguino", "Hurón", "Axolote", "Fénix"
-        )
-        val mascotaEstilos = listOf(
-            "Chispa", "Mochi", "Pixel", "Kuro", "Sol",
-            "Tobi", "Nube", "Bloop", "Pip", "Zeta", "Koko", "Río"
-        )
-
-        val lobbyPiezas = listOf(
-            "Farol", "Bonsái", "Estante", "Tapete", "Reloj",
-            "Macetero", "Póster", "Espejo", "Cojín", "Bandeja"
-        )
-        val lobbyEstilos = listOf(
-            "Tranquilo", "Nocturno", "Duna", "Aurora", "Bosque",
-            "Bruma", "Calma", "Ámbar", "Zen", "Solsticio", "Brisa", "Céfiro"
-        )
-
-        val palettes = listOf("#CCFF00", "#38BDF8", "#FBBF24", "#F59E0B", "#34D399", "#A78BFA")
-
-        var step = 0
-        while (items.size < 210) {
-            val slot = step % 4
-            val pIdx = step % palettes.size
-            val cost = 35 + (step * 15)
-            val hex = palettes[pIdx]
-
-            when (slot) {
-                0 -> {
-                    val pieza = ropaPiezas[(step / 4) % ropaPiezas.size]
-                    val estilo = ropaEstilos[(step / (4 * ropaPiezas.size)) % ropaEstilos.size]
-                    addUnique("ropa_$step", "Ropa", "$pieza $estilo", cost, hex)
-                }
-                1 -> {
-                    val pieza = accesorioPiezas[(step / 4) % accesorioPiezas.size]
-                    val estilo = accesorioEstilos[(step / (4 * accesorioPiezas.size)) % accesorioEstilos.size]
-                    addUnique("acc_$step", "Accesorio", "$pieza $estilo", cost, hex)
-                }
-                2 -> {
-                    val pieza = mascotaPiezas[(step / 4) % mascotaPiezas.size]
-                    val estilo = mascotaEstilos[(step / (4 * mascotaPiezas.size)) % mascotaEstilos.size]
-                    addUnique("pet_$step", "Mascota", "$pieza $estilo", cost, hex)
-                }
-                else -> {
-                    val pieza = lobbyPiezas[(step / 4) % lobbyPiezas.size]
-                    val estilo = lobbyEstilos[(step / (4 * lobbyPiezas.size)) % lobbyEstilos.size]
-                    addUnique("lobby_$step", "Lobby", "$pieza $estilo", cost, hex)
-                }
-            }
-            step++
-        }
-
-        return items
-    }
+        // Página 5/5
+        LobbyItem("trench_slate", "Ropa", "Gabardina Pizarra", 350, "#94A3B8", "trench"),
+        LobbyItem("collar_pulse", "Accesorio", "Collar Pulso", 365, "#F472B6", "collar"),
+        LobbyItem("lynx_zeta", "Mascota", "Lince Zeta", 380, "#A3E635", "lynx"),
+        LobbyItem("lantern_breeze", "Lobby", "Farol Brisa", 395, "#67E8F9", "lantern"),
+        LobbyItem("vest_nova", "Ropa", "Chaleco Nova", 410, "#FBBF24", "vest")
+    )
 
     private fun getPrefs(): SharedPreferences =
         getSharedPreferences(prefsName, Context.MODE_PRIVATE)
@@ -333,15 +285,20 @@ class MainActivity : AppCompatActivity() {
         lobbyCatalog.filter { isItemUnlocked(it.id) && isItemEquipped(it.id) }
 
     private fun buildEquippedVisuals(equipped: List<LobbyItem>): EquippedVisuals {
-        val ropa = equipped.lastOrNull { it.category == "Ropa" }?.let { Color.parseColor(it.accentHex) }
-        val accesorio = equipped.lastOrNull { it.category == "Accesorio" }?.let { Color.parseColor(it.accentHex) }
-        val mascota = equipped.lastOrNull { it.category == "Mascota" }?.let { Color.parseColor(it.accentHex) }
-        val lobby = equipped.lastOrNull { it.category == "Lobby" }?.let { Color.parseColor(it.accentHex) }
+        val ropa = equipped.lastOrNull { it.category == "Ropa" }
+        val accesorio = equipped.lastOrNull { it.category == "Accesorio" }
+        val mascota = equipped.lastOrNull { it.category == "Mascota" }
+        val lobby = equipped.lastOrNull { it.category == "Lobby" }
+
         return EquippedVisuals(
-            ropaColor = ropa,
-            accesorioColor = accesorio,
-            mascotaColor = mascota,
-            lobbyColor = lobby
+            ropaColor = ropa?.let { Color.parseColor(it.accentHex) },
+            ropaShape = ropa?.shapeStyle ?: "hoodie",
+            accesorioColor = accesorio?.let { Color.parseColor(it.accentHex) },
+            accesorioShape = accesorio?.shapeStyle ?: "visor",
+            mascotaColor = mascota?.let { Color.parseColor(it.accentHex) },
+            mascotaShape = mascota?.shapeStyle ?: "bot",
+            lobbyColor = lobby?.let { Color.parseColor(it.accentHex) },
+            lobbyShape = lobby?.shapeStyle ?: "lamp"
         )
     }
 
@@ -551,6 +508,10 @@ class MainActivity : AppCompatActivity() {
         private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
         }
+        private val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#0B0D12")
+        }
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2.4f
@@ -668,6 +629,213 @@ class MainActivity : AppCompatActivity() {
             toneGenerator = null
         }
 
+        private fun drawLobbyObject(canvas: Canvas, lx: Float, baseY: Float, color: Int, shape: String) {
+            val top = baseY - (if (activeHopTarget == HopTarget.LAMP || activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f)
+            accentPaint.color = color
+            accentPaint.alpha = 255
+
+            when (shape) {
+                "bonsai" -> {
+                    canvas.drawRoundRect(RectF(lx - 12f, top - 16f, lx + 12f, top), 4f, 4f, strokePaint)
+                    canvas.drawRoundRect(RectF(lx - 10f, top - 14f, lx + 10f, top - 2f), 3f, 3f, bodyPaint.apply {
+                        this.color = Color.parseColor("#854D0E")
+                    })
+                    canvas.drawCircle(lx - 8f, top - 26f, 11f, accentPaint)
+                    canvas.drawCircle(lx + 8f, top - 24f, 10f, accentPaint)
+                    canvas.drawCircle(lx, top - 34f, 12f, accentPaint)
+                }
+                "shelf" -> {
+                    canvas.drawRoundRect(RectF(lx - 18f, top - 44f, lx + 18f, top - 36f), 4f, 4f, accentPaint)
+                    canvas.drawRoundRect(RectF(lx - 18f, top - 22f, lx + 18f, top - 14f), 4f, 4f, accentPaint)
+                    canvas.drawRect(lx - 15f, top - 44f, lx - 11f, top, strokePaint)
+                    canvas.drawRect(lx + 11f, top - 44f, lx + 15f, top, strokePaint)
+                }
+                "rug" -> {
+                    canvas.drawRoundRect(RectF(lx - 22f, top - 8f, lx + 22f, top + 6f), 6f, 6f, accentPaint)
+                    canvas.drawRoundRect(RectF(lx - 14f, top - 5f, lx + 14f, top + 3f), 4f, 4f, strokePaint)
+                }
+                "clock" -> {
+                    canvas.drawCircle(lx, top - 34f, 16f, accentPaint)
+                    canvas.drawCircle(lx, top - 34f, 16f, strokePaint)
+                    canvas.drawLine(lx, top - 34f, lx, top - 43f, strokePaint)
+                    canvas.drawLine(lx, top - 34f, lx + 8f, top - 34f, strokePaint)
+                }
+                "lantern" -> {
+                    canvas.drawRect(lx - 2f, top - 56f, lx + 2f, top - 44f, accentPaint)
+                    canvas.drawRoundRect(RectF(lx - 12f, top - 44f, lx + 12f, top - 14f), 6f, 6f, accentPaint)
+                    canvas.drawRoundRect(RectF(lx - 12f, top - 44f, lx + 12f, top - 14f), 6f, 6f, strokePaint)
+                }
+                else -> { // "lamp"
+                    accentPaint.alpha = 48
+                    canvas.drawCircle(lx, top - 46f, 28f, accentPaint)
+                    accentPaint.alpha = 255
+                    canvas.drawRect(lx - 3f, top - 40f, lx + 3f, top, accentPaint)
+                    canvas.drawRoundRect(RectF(lx - 14f, top - 56f, lx + 14f, top - 38f), 8f, 8f, accentPaint)
+                }
+            }
+        }
+
+        private fun drawCharacterClothing(
+            canvas: Canvas,
+            cx: Float,
+            torsoTop: Float,
+            torsoBottom: Float,
+            color: Int,
+            shape: String
+        ) {
+            val rect = RectF(cx - 22f, torsoTop, cx + 22f, torsoBottom)
+            bodyPaint.color = color
+            canvas.drawRoundRect(rect, 14f, 14f, bodyPaint)
+
+            when (shape) {
+                "jacket" -> {
+                    // Franja central y solapas
+                    canvas.drawLine(cx, torsoTop + 2f, cx, torsoBottom - 2f, strokePaint)
+                    canvas.drawLine(cx - 12f, torsoTop + 8f, cx + 12f, torsoTop + 8f, strokePaint)
+                }
+                "cardigan" -> {
+                    // Botones verticales
+                    canvas.drawCircle(cx, torsoTop + 10f, 2.2f, detailPaint)
+                    canvas.drawCircle(cx, torsoTop + 20f, 2.2f, detailPaint)
+                }
+                "parka" -> {
+                    // Cuello alto / capucha trasera
+                    canvas.drawRoundRect(RectF(cx - 16f, torsoTop - 6f, cx + 16f, torsoTop + 8f), 6f, 6f, strokePaint)
+                }
+                "poncho" -> {
+                    // Caída triangular amplia
+                    val p = Path().apply {
+                        moveTo(cx, torsoTop - 4f)
+                        lineTo(cx - 28f, torsoBottom + 4f)
+                        lineTo(cx + 28f, torsoBottom + 4f)
+                        close()
+                    }
+                    canvas.drawPath(p, bodyPaint)
+                    canvas.drawPath(p, strokePaint)
+                    return
+                }
+                "trench" -> {
+                    // Cinturón horizontal
+                    canvas.drawRect(cx - 21f, torsoBottom - 12f, cx + 21f, torsoBottom - 7f, strokePaint)
+                }
+                "vest" -> {
+                    // Tirantes laterales dejando centro visible
+                    canvas.drawRect(cx - 10f, torsoTop + 2f, cx + 10f, torsoBottom - 2f, detailPaint)
+                }
+                else -> { // "hoodie"
+                    canvas.drawRoundRect(RectF(cx - 14f, torsoTop + 6f, cx + 14f, torsoBottom - 8f), 6f, 6f, strokePaint)
+                }
+            }
+
+            canvas.drawRoundRect(rect, 14f, 14f, strokePaint)
+        }
+
+        private fun drawHeadAccessory(
+            canvas: Canvas,
+            cx: Float,
+            headCy: Float,
+            headR: Float,
+            color: Int,
+            shape: String
+        ) {
+            accentPaint.color = color
+            accentPaint.alpha = 255
+
+            when (shape) {
+                "mask" -> {
+                    canvas.drawRoundRect(RectF(cx - 16f, headCy - 7f, cx + 16f, headCy + 4f), 7f, 7f, accentPaint)
+                    canvas.drawCircle(cx - 6f, headCy - 1.5f, 2.2f, detailPaint)
+                    canvas.drawCircle(cx + 6f, headCy - 1.5f, 2.2f, detailPaint)
+                }
+                "headset" -> {
+                    canvas.drawArc(
+                        RectF(cx - headR - 4f, headCy - headR - 4f, cx + headR + 4f, headCy + headR),
+                        180f,
+                        180f,
+                        false,
+                        accentPaint.apply { style = Paint.Style.STROKE; strokeWidth = 3.5f }
+                    )
+                    accentPaint.style = Paint.Style.FILL
+                    canvas.drawRoundRect(RectF(cx - headR - 6f, headCy - 5f, cx - headR + 2f, headCy + 7f), 4f, 4f, accentPaint)
+                    canvas.drawRoundRect(RectF(cx + headR - 2f, headCy - 5f, cx + headR + 6f, headCy + 7f), 4f, 4f, accentPaint)
+                }
+                "monocle" -> {
+                    canvas.drawCircle(cx - 6f, headCy - 2f, 2.5f, detailPaint)
+                    canvas.drawCircle(cx + 6f, headCy - 2f, 2.5f, detailPaint)
+                    accentPaint.style = Paint.Style.STROKE
+                    accentPaint.strokeWidth = 2.6f
+                    canvas.drawCircle(cx + 7f, headCy - 1f, 6.5f, accentPaint)
+                    accentPaint.style = Paint.Style.FILL
+                }
+                "band" -> {
+                    canvas.drawRect(cx - headR + 1f, headCy - 11f, cx + headR - 1f, headCy - 5f, accentPaint)
+                    canvas.drawCircle(cx - 6f, headCy - 1f, 2.5f, detailPaint)
+                    canvas.drawCircle(cx + 6f, headCy - 1f, 2.5f, detailPaint)
+                }
+                "collar" -> {
+                    canvas.drawCircle(cx - 6f, headCy - 2f, 2.5f, detailPaint)
+                    canvas.drawCircle(cx + 6f, headCy - 2f, 2.5f, detailPaint)
+                    canvas.drawRoundRect(RectF(cx - 17f, headCy + headR - 3f, cx + 17f, headCy + headR + 4f), 4f, 4f, accentPaint)
+                }
+                else -> { // "visor"
+                    canvas.drawRoundRect(RectF(cx - 15f, headCy - 6f, cx + 15f, headCy + 3f), 5f, 5f, accentPaint)
+                }
+            }
+        }
+
+        private fun drawPet(canvas: Canvas, px: Float, py: Float, footY: Float, color: Int, shape: String) {
+            canvas.drawOval(RectF(px - 18f, footY - 4f, px + 18f, footY + 6f), shadowPaint)
+            accentPaint.color = color
+            accentPaint.alpha = 255
+
+            when (shape) {
+                "fox" -> {
+                    val leftEar = Path().apply {
+                        moveTo(px - 12f, py - 12f)
+                        lineTo(px - 7f, py - 24f)
+                        lineTo(px - 2f, py - 12f)
+                        close()
+                    }
+                    val rightEar = Path().apply {
+                        moveTo(px + 2f, py - 12f)
+                        lineTo(px + 7f, py - 24f)
+                        lineTo(px + 12f, py - 12f)
+                        close()
+                    }
+                    canvas.drawPath(leftEar, accentPaint)
+                    canvas.drawPath(rightEar, accentPaint)
+                    canvas.drawRoundRect(RectF(px - 14f, py - 13f, px + 14f, py + 8f), 8f, 8f, accentPaint)
+                }
+                "owl" -> {
+                    canvas.drawCircle(px, py - 2f, 14f, accentPaint)
+                    canvas.drawCircle(px, py - 2f, 14f, strokePaint)
+                    canvas.drawCircle(px - 5f, py - 4f, 3.2f, detailPaint)
+                    canvas.drawCircle(px + 5f, py - 4f, 3.2f, detailPaint)
+                    return
+                }
+                "gecko" -> {
+                    canvas.drawRoundRect(RectF(px - 16f, py - 8f, px + 16f, py + 8f), 7f, 7f, accentPaint)
+                    canvas.drawLine(px + 14f, py + 2f, px + 24f, py - 6f, accentPaint.apply { strokeWidth = 3f })
+                }
+                "panda" -> {
+                    canvas.drawCircle(px - 10f, py - 13f, 5f, detailPaint)
+                    canvas.drawCircle(px + 10f, py - 13f, 5f, detailPaint)
+                    canvas.drawRoundRect(RectF(px - 14f, py - 13f, px + 14f, py + 8f), 9f, 9f, accentPaint)
+                }
+                "lynx" -> {
+                    canvas.drawRoundRect(RectF(px - 14f, py - 14f, px + 14f, py + 8f), 7f, 7f, accentPaint)
+                    canvas.drawLine(px - 9f, py - 14f, px - 9f, py - 22f, strokePaint)
+                    canvas.drawLine(px + 9f, py - 14f, px + 9f, py - 22f, strokePaint)
+                }
+                else -> { // "bot"
+                    canvas.drawRoundRect(RectF(px - 14f, py - 14f, px + 14f, py + 8f), 8f, 8f, accentPaint)
+                }
+            }
+
+            canvas.drawCircle(px - 5f, py - 5f, 2f, strokePaint)
+            canvas.drawCircle(px + 5f, py - 5f, 2f, strokePaint)
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val w = width.toFloat()
@@ -690,18 +858,12 @@ class MainActivity : AppCompatActivity() {
             canvas.drawRoundRect(RectF(6f, floorTop, w - 6f, h - 6f - sceneHop), 22f, 22f, floorPaint)
             canvas.drawLine(20f, floorTop + 14f, w - 20f, floorTop + 14f, floorGridPaint)
 
-            // Elemento de lobby equipado (cualquier ítem de categoría "Lobby")
+            // Elemento de lobby equipado a la izquierda
             val lx = w * 0.16f
             val baseY = floorTop + 6f
             lampHitRect.set(lx - 26f, baseY - 72f - lampHop, lx + 26f, baseY + 14f)
             visuals.lobbyColor?.let { lobbyCol ->
-                val lampTop = baseY - lampHop
-                accentPaint.color = lobbyCol
-                accentPaint.alpha = 48
-                canvas.drawCircle(lx, lampTop - 46f, 28f, accentPaint)
-                accentPaint.alpha = 255
-                canvas.drawRect(lx - 3f, lampTop - 40f, lx + 3f, lampTop, accentPaint)
-                canvas.drawRoundRect(RectF(lx - 14f, lampTop - 56f, lx + 14f, lampTop - 38f), 8f, 8f, accentPaint)
+                drawLobbyObject(canvas, lx, baseY, lobbyCol, visuals.lobbyShape)
             }
 
             // Personaje centrado
@@ -709,16 +871,15 @@ class MainActivity : AppCompatActivity() {
             val footY = floorTop + 8f
             canvas.drawOval(RectF(cx - 34f, footY - 6f, cx + 34f, footY + 8f), shadowPaint)
 
-            // Torso / ropa equipada (cualquier ítem de categoría "Ropa")
+            // Torso / ropa equipada
             val torsoTop = footY - 54f + bobOffset - charHop
             val torsoBottom = footY - 16f + bobOffset - charHop
-            bodyPaint.color = visuals.ropaColor ?: if (activeState) {
+            val ropaCol = visuals.ropaColor ?: if (activeState) {
                 Color.parseColor("#38BDF8")
             } else {
                 Color.parseColor("#64748B")
             }
-            canvas.drawRoundRect(RectF(cx - 22f, torsoTop, cx + 22f, torsoBottom), 14f, 14f, bodyPaint)
-            canvas.drawRoundRect(RectF(cx - 22f, torsoTop, cx + 22f, torsoBottom), 14f, 14f, strokePaint)
+            drawCharacterClothing(canvas, cx, torsoTop, torsoBottom, ropaCol, visuals.ropaShape)
 
             // Cabeza
             val headCy = torsoTop - 20f
@@ -728,29 +889,20 @@ class MainActivity : AppCompatActivity() {
             canvas.drawCircle(cx, headCy, headR, strokePaint)
             characterHitRect.set(cx - 30f, headCy - headR - 12f, cx + 30f, footY + 12f)
 
-            // Ojos o accesorio equipado (cualquier ítem de categoría "Accesorio")
+            // Accesorio equipado o rostro base
             visuals.accesorioColor?.let { accCol ->
-                accentPaint.color = accCol
-                accentPaint.alpha = 255
-                canvas.drawRoundRect(RectF(cx - 15f, headCy - 6f, cx + 15f, headCy + 3f), 5f, 5f, accentPaint)
+                drawHeadAccessory(canvas, cx, headCy, headR, accCol, visuals.accesorioShape)
             } ?: run {
-                accentPaint.color = Color.parseColor("#0B0D12")
-                accentPaint.alpha = 255
-                canvas.drawCircle(cx - 6f, headCy - 2f, 2.5f, accentPaint)
-                canvas.drawCircle(cx + 6f, headCy - 2f, 2.5f, accentPaint)
+                canvas.drawCircle(cx - 6f, headCy - 2f, 2.5f, detailPaint)
+                canvas.drawCircle(cx + 6f, headCy - 2f, 2.5f, detailPaint)
             }
 
-            // Mascota equipada a la derecha (cualquier ítem de categoría "Mascota")
+            // Mascota equipada a la derecha
             val px = w * 0.78f
             val py = footY - 12f + (bobOffset * 0.7f) - petHop
             petHitRect.set(px - 26f, py - 26f, px + 26f, footY + 14f)
             visuals.mascotaColor?.let { petCol ->
-                canvas.drawOval(RectF(px - 18f, footY - 4f, px + 18f, footY + 6f), shadowPaint)
-                accentPaint.color = petCol
-                accentPaint.alpha = 255
-                canvas.drawRoundRect(RectF(px - 14f, py - 14f, px + 14f, py + 8f), 8f, 8f, accentPaint)
-                canvas.drawCircle(px - 5f, py - 5f, 2f, strokePaint)
-                canvas.drawCircle(px + 5f, py - 5f, 2f, strokePaint)
+                drawPet(canvas, px, py, footY, petCol, visuals.mascotaShape)
             }
         }
 
