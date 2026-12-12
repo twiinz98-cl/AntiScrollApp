@@ -11,23 +11,27 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.InputFilter
 import android.view.Gravity
 import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.view.animation.LinearInterpolator
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -71,7 +75,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvAccessibilityStepStatus: TextView
     private lateinit var btnOpenAccessibility: Button
 
-    // Controles de pantalla de estado
+    // Controles de pantalla de estado y mini lobby
     private lateinit var tvOperationalPill: TextView
     private lateinit var tvStatusHeadline: TextView
     private lateinit var tvStatusDetail: TextView
@@ -79,6 +83,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var radarSphereView: RadarSphereView
     private lateinit var tvRadarActiveBrace: TextView
     private lateinit var tvRadarRealtimeDash: TextView
+    private lateinit var miniLobbyView: MiniLobbyView
+    private lateinit var tvLobbyCharacterName: TextView
+    private lateinit var tvLobbyPointsBadge: TextView
+    private lateinit var tvLobbyEquippedSummary: TextView
+    private lateinit var btnOpenLobbyStudio: Button
     private lateinit var tvStatusMetricLimit: TextView
     private lateinit var tvStatusMetricStreak: TextView
     private lateinit var tvStatusMetricCuts: TextView
@@ -107,15 +116,103 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatBlocks: TextView
     private lateinit var tvStatLastEvent: TextView
 
+    private data class LobbyItem(
+        val id: String,
+        val category: String,
+        val name: String,
+        val cost: Int,
+        val accentHex: String
+    )
+
+    private val lobbyCatalog = listOf(
+        LobbyItem("hoodie_lime", "Ropa", "Polerón Lima", 30, "#CCFF00"),
+        LobbyItem("visor_cyan", "Accesorio", "Visor Cian", 45, "#38BDF8"),
+        LobbyItem("pet_bot", "Mascota", "Compañero Chip", 70, "#FBBF24"),
+        LobbyItem("lamp_zen", "Lobby", "Lámpara Ámbar", 95, "#F59E0B")
+    )
+
     private fun getPrefs(): SharedPreferences =
         getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
     private fun ensureDefaultScrollLimit() {
         val prefs = getPrefs()
+        val editor = prefs.edit()
+        var dirty = false
         if (!prefs.contains("max_scrolls")) {
-            prefs.edit().putInt("max_scrolls", defaultMaxScrolls).apply()
+            editor.putInt("max_scrolls", defaultMaxScrolls)
+            dirty = true
         }
+        if (!prefs.contains("character_name")) {
+            editor.putString("character_name", "Nexo")
+            dirty = true
+        }
+        if (!prefs.contains("usable_points")) {
+            editor.putInt("usable_points", 0)
+            dirty = true
+        }
+        if (!prefs.contains("awarded_blocks_count")) {
+            editor.putInt("awarded_blocks_count", prefs.getInt("total_blocks", 0))
+            dirty = true
+        }
+        if (!prefs.contains("prev_streak_for_points")) {
+            editor.putInt("prev_streak_for_points", prefs.getInt("current_count", 0))
+            dirty = true
+        }
+        if (dirty) editor.apply()
     }
+
+    /**
+     * Otorga puntos exclusivamente por buen uso real de la app:
+     * - +15 pts por cada nuevo corte realizado (total_blocks).
+     * - +10 pts al cerrar una racha activa sin superar el límite (current_count vuelve a 0 tras haber sido > 0).
+     * No otorga puntos por tiempo abierto ni inactividad.
+     */
+    private fun syncPointsFromGoodUsage() {
+        val prefs = getPrefs()
+        val enabled = prefs.getBoolean("enabled", true)
+        val currentBlocks = prefs.getInt("total_blocks", 0).coerceAtLeast(0)
+        val awardedBlocks = prefs.getInt("awarded_blocks_count", 0).coerceAtLeast(0)
+        val currentStreak = prefs.getInt("current_count", 0).coerceAtLeast(0)
+        val prevStreak = prefs.getInt("prev_streak_for_points", 0).coerceAtLeast(0)
+        var points = prefs.getInt("usable_points", 0).coerceAtLeast(0)
+
+        var earned = 0
+        if (enabled && currentBlocks > awardedBlocks) {
+            earned += (currentBlocks - awardedBlocks) * 15
+        }
+        if (enabled && prevStreak > 0 && currentStreak == 0) {
+            earned += 10
+        }
+
+        val editor = prefs.edit()
+        if (currentBlocks != awardedBlocks) {
+            editor.putInt("awarded_blocks_count", currentBlocks)
+        }
+        if (prevStreak != currentStreak) {
+            editor.putInt("prev_streak_for_points", currentStreak)
+        }
+        if (earned > 0) {
+            points += earned
+            editor.putInt("usable_points", points)
+        }
+        editor.apply()
+    }
+
+    private fun getCharacterName(): String {
+        val raw = getPrefs().getString("character_name", "Nexo")?.trim().orEmpty()
+        return if (raw.isEmpty()) "Nexo" else raw
+    }
+
+    private fun getUsablePoints(): Int = getPrefs().getInt("usable_points", 0).coerceAtLeast(0)
+
+    private fun isItemUnlocked(itemId: String): Boolean =
+        getPrefs().getBoolean("item_unlocked_$itemId", false)
+
+    private fun isItemEquipped(itemId: String): Boolean =
+        getPrefs().getBoolean("item_equipped_$itemId", false)
+
+    private fun getEquippedItemIds(): Set<String> =
+        lobbyCatalog.filter { isItemUnlocked(it.id) && isItemEquipped(it.id) }.map { it.id }.toSet()
 
     private fun makeCardDrawable(
         fillColor: Int = colorSurface,
@@ -293,6 +390,161 @@ class MainActivity : AppCompatActivity() {
         background = makePillDrawable(colorSurfaceElevated, colorBorderStrong, 1)
         setPadding(20, 8, 20, 8)
         setOnClickListener { onClick() }
+    }
+
+    private class MiniLobbyView(context: Context) : View(context) {
+
+        private val floorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#10141D")
+        }
+        private val floorGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.4f
+            color = Color.parseColor("#222A3A")
+        }
+        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#07090D")
+        }
+        private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.4f
+            color = Color.parseColor("#0B0D12")
+        }
+
+        private var activeState = true
+        private var equippedIds: Set<String> = emptySet()
+        private var breathPhase = 0f
+
+        private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 2_200L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                breathPhase = anim.animatedValue as Float
+                invalidate()
+            }
+        }
+
+        fun updateLobbyState(isActive: Boolean, equipped: Set<String>) {
+            activeState = isActive
+            equippedIds = equipped
+            if (isActive && !animator.isStarted) {
+                animator.start()
+            } else if (isActive && animator.isPaused) {
+                animator.resume()
+            } else if (!isActive && animator.isRunning) {
+                animator.pause()
+            }
+            invalidate()
+        }
+
+        fun pauseAnimation() {
+            if (animator.isRunning) animator.pause()
+        }
+
+        fun resumeIfActive() {
+            if (activeState && animator.isPaused) {
+                animator.resume()
+            } else if (activeState && !animator.isStarted) {
+                animator.start()
+            }
+        }
+
+        fun releaseAnimation() {
+            animator.cancel()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 20f || h <= 20f) return
+
+            val bobOffset = if (activeState) {
+                (kotlin.math.sin(breathPhase * Math.PI * 2.0) * 3.5).toFloat()
+            } else {
+                0f
+            }
+
+            // Suelo y ambiente del mini lobby
+            val floorTop = h * 0.68f
+            canvas.drawRoundRect(RectF(6f, floorTop, w - 6f, h - 6f), 22f, 22f, floorPaint)
+            canvas.drawLine(20f, floorTop + 14f, w - 20f, floorTop + 14f, floorGridPaint)
+
+            // Elemento de lobby opcional: Lámpara Ámbar a la izquierda
+            if ("lamp_zen" in equippedIds) {
+                val lx = w * 0.16f
+                val baseY = floorTop + 6f
+                accentPaint.color = Color.parseColor("#F59E0B")
+                accentPaint.alpha = 48
+                canvas.drawCircle(lx, baseY - 46f, 28f, accentPaint)
+                accentPaint.alpha = 255
+                canvas.drawRect(lx - 3f, baseY - 40f, lx + 3f, baseY, accentPaint)
+                canvas.drawRoundRect(RectF(lx - 14f, baseY - 56f, lx + 14f, baseY - 38f), 8f, 8f, accentPaint)
+            }
+
+            // Personaje centrado
+            val cx = w * 0.5f
+            val footY = floorTop + 8f
+            canvas.drawOval(RectF(cx - 34f, footY - 6f, cx + 34f, footY + 8f), shadowPaint)
+
+            // Torso / ropa
+            val torsoTop = footY - 54f + bobOffset
+            val torsoBottom = footY - 16f + bobOffset
+            bodyPaint.color = if ("hoodie_lime" in equippedIds) {
+                Color.parseColor("#CCFF00")
+            } else if (activeState) {
+                Color.parseColor("#38BDF8")
+            } else {
+                Color.parseColor("#64748B")
+            }
+            canvas.drawRoundRect(RectF(cx - 22f, torsoTop, cx + 22f, torsoBottom), 14f, 14f, bodyPaint)
+            canvas.drawRoundRect(RectF(cx - 22f, torsoTop, cx + 22f, torsoBottom), 14f, 14f, strokePaint)
+
+            // Cabeza
+            val headCy = torsoTop - 20f
+            val headR = 18f
+            bodyPaint.color = Color.parseColor("#F8FAFC")
+            canvas.drawCircle(cx, headCy, headR, bodyPaint)
+            canvas.drawCircle(cx, headCy, headR, strokePaint)
+
+            // Ojos o visor
+            if ("visor_cyan" in equippedIds) {
+                accentPaint.color = Color.parseColor("#38BDF8")
+                accentPaint.alpha = 255
+                canvas.drawRoundRect(RectF(cx - 15f, headCy - 6f, cx + 15f, headCy + 3f), 5f, 5f, accentPaint)
+            } else {
+                accentPaint.color = Color.parseColor("#0B0D12")
+                accentPaint.alpha = 255
+                canvas.drawCircle(cx - 6f, headCy - 2f, 2.5f, accentPaint)
+                canvas.drawCircle(cx + 6f, headCy - 2f, 2.5f, accentPaint)
+            }
+
+            // Mascota opcional a la derecha: Compañero Chip
+            if ("pet_bot" in equippedIds) {
+                val px = w * 0.78f
+                val py = footY - 12f + (bobOffset * 0.7f)
+                canvas.drawOval(RectF(px - 18f, footY - 4f, px + 18f, footY + 6f), shadowPaint)
+                accentPaint.color = Color.parseColor("#FBBF24")
+                accentPaint.alpha = 255
+                canvas.drawRoundRect(RectF(px - 14f, py - 14f, px + 14f, py + 8f), 8f, 8f, accentPaint)
+                canvas.drawCircle(px - 5f, py - 5f, 2f, strokePaint)
+                canvas.drawCircle(px + 5f, py - 5f, 2f, strokePaint)
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            animator.cancel()
+            super.onDetachedFromWindow()
+        }
     }
 
     private class RadarSphereView(context: Context) : View(context) {
@@ -473,11 +725,11 @@ class MainActivity : AppCompatActivity() {
         val steps = listOf(
             "1. AntiScroll detecta tus deslizamientos." to
                 "Observa los movimientos en las apps configuradas de forma discreta.",
-            "2. Cuenta los movimientos que cumplen las condiciones establecidas." to
-                "Aplica intervalo mínimo, filtro de movimiento y reinicio por inactividad.",
-            "3. Cuando alcanzas el límite, muestra una pausa." to
-                "Te presenta una pausa clara para decidir si cortas o continúas.",
-            "4. Puedes ajustar el comportamiento desde Ajustes." to
+            "2. Ganas puntos por buen uso real." to
+                "Suma +15 pts por corte realizado y +10 pts al cerrar una racha sin excederte. No hay puntos por dejar la app abierta.",
+            "3. Personaliza tu personaje y mini lobby." to
+                "Ponle nombre a tu personaje y canjea puntos por ropa, accesorios, mascota o elementos del lobby.",
+            "4. Ajusta el comportamiento desde Ajustes." to
                 "Cambia el límite (10 por defecto), revisa actividad o pausa la protección."
         )
 
@@ -504,6 +756,206 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Entendido", null)
             .create()
 
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(
+            makeCardDrawable(colorDialogBg, colorBorderStrong, 28f, 2)
+        )
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(colorAccentLime)
+    }
+
+    private fun showLobbyStudioDialog() {
+        val scrollContainer = ScrollView(this).apply {
+            setBackgroundColor(colorDialogBg)
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(36, 32, 36, 24)
+        }
+
+        val tvTitle = TextView(this).apply {
+            text = "Personaje y canje"
+            textSize = 20f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextPrimary)
+            setPadding(0, 0, 0, 6)
+        }
+
+        val tvSubtitle = TextView(this).apply {
+            text = "Puntos disponibles: ${getUsablePoints()} pts · Gana +15 por corte y +10 por cierre de racha."
+            textSize = 12f
+            setTextColor(colorAccentLime)
+            setPadding(0, 0, 0, 18)
+        }
+
+        val tvNameLabel = TextView(this).apply {
+            text = "Nombre del personaje"
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextPrimary)
+            setPadding(0, 0, 0, 8)
+        }
+
+        val etName = EditText(this).apply {
+            setText(getCharacterName())
+            setTextColor(colorTextPrimary)
+            textSize = 14f
+            filters = arrayOf(InputFilter.LengthFilter(16))
+            background = makeCardDrawable(colorInset, colorBorderStrong, 16f, 1)
+            setPadding(20, 14, 20, 14)
+        }
+
+        val btnSaveName = Button(this).apply {
+            text = "Guardar nombre"
+            textSize = 13f
+            isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorBg)
+            background = makeCardDrawable(colorAccentCyan, colorAccentCyan, 16f, 0)
+            setPadding(18, 14, 18, 14)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 10
+                bottomMargin = 22
+            }
+        }
+
+        container.addView(tvTitle)
+        container.addView(tvSubtitle)
+        container.addView(tvNameLabel)
+        container.addView(etName)
+        container.addView(btnSaveName)
+
+        var dialogRef: AlertDialog? = null
+
+        fun refreshStudioSummary() {
+            tvSubtitle.text = "Puntos disponibles: ${getUsablePoints()} pts · Gana +15 por corte y +10 por cierre de racha."
+            refreshUi()
+        }
+
+        btnSaveName.setOnClickListener {
+            val clean = etName.text.toString().trim().ifEmpty { "Nexo" }
+            getPrefs().edit().putString("character_name", clean).apply()
+            Toast.makeText(this, "Nombre actualizado a $clean", Toast.LENGTH_SHORT).show()
+            refreshStudioSummary()
+        }
+
+        lobbyCatalog.forEach { item ->
+            val unlocked = isItemUnlocked(item.id)
+            val equipped = isItemEquipped(item.id)
+            val itemAccent = Color.parseColor(item.accentHex)
+
+            val rowCard = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = makeCardDrawable(colorInset, colorBorder, 18f, 1)
+                setPadding(18, 14, 18, 14)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = 12
+                }
+            }
+
+            val infoCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = 12
+                }
+            }
+
+            val tvItemCat = TextView(this).apply {
+                text = item.category.uppercase(Locale.getDefault())
+                textSize = 10f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(itemAccent)
+            }
+
+            val tvItemName = TextView(this).apply {
+                text = item.name
+                textSize = 14f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(colorTextPrimary)
+            }
+
+            val tvItemCost = TextView(this).apply {
+                text = if (unlocked) "Desbloqueado" else "${item.cost} pts"
+                textSize = 12f
+                setTextColor(if (unlocked) colorAccentLime else colorTextSecondary)
+            }
+
+            infoCol.addView(tvItemCat)
+            infoCol.addView(tvItemName)
+            infoCol.addView(tvItemCost)
+
+            val actionBtn = Button(this).apply {
+                text = when {
+                    !unlocked -> "Canjear"
+                    equipped -> "Quitar"
+                    else -> "Equipar"
+                }
+                textSize = 12f
+                isAllCaps = false
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(20, 12, 20, 12)
+                if (!unlocked) {
+                    val canAfford = getUsablePoints() >= item.cost
+                    setTextColor(if (canAfford) colorBg else colorTextMuted)
+                    background = makeCardDrawable(
+                        if (canAfford) colorAccentLime else colorSurfaceElevated,
+                        if (canAfford) colorAccentLime else colorBorder,
+                        14f,
+                        1
+                    )
+                } else {
+                    setTextColor(colorTextPrimary)
+                    background = makeCardDrawable(colorSurfaceElevated, colorBorderStrong, 14f, 1)
+                }
+            }
+
+            actionBtn.setOnClickListener {
+                val prefs = getPrefs()
+                if (!isItemUnlocked(item.id)) {
+                    val pts = getUsablePoints()
+                    if (pts < item.cost) {
+                        Toast.makeText(
+                            this,
+                            "Te faltan ${item.cost - pts} pts por buen uso.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        return@setOnClickListener
+                    }
+                    prefs.edit()
+                        .putInt("usable_points", pts - item.cost)
+                        .putBoolean("item_unlocked_${item.id}", true)
+                        .putBoolean("item_equipped_${item.id}", true)
+                        .apply()
+                    Toast.makeText(this, "Canjeaste ${item.name}", Toast.LENGTH_SHORT).show()
+                } else {
+                    val nextEquip = !isItemEquipped(item.id)
+                    prefs.edit().putBoolean("item_equipped_${item.id}", nextEquip).apply()
+                }
+                refreshStudioSummary()
+                dialogRef?.dismiss()
+                showLobbyStudioDialog()
+            }
+
+            rowCard.addView(infoCol)
+            rowCard.addView(actionBtn)
+            container.addView(rowCard)
+        }
+
+        scrollContainer.addView(container)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(scrollContainer)
+            .setPositiveButton("Cerrar", null)
+            .create()
+
+        dialogRef = dialog
         dialog.show()
         dialog.window?.setBackgroundDrawable(
             makeCardDrawable(colorDialogBg, colorBorderStrong, 28f, 2)
@@ -553,11 +1005,17 @@ class MainActivity : AppCompatActivity() {
         if (::radarSphereView.isInitialized && showingStatusScreen) {
             radarSphereView.resumeIfActive()
         }
+        if (::miniLobbyView.isInitialized && showingStatusScreen) {
+            miniLobbyView.resumeIfActive()
+        }
     }
 
     override fun onPause() {
         if (::radarSphereView.isInitialized) {
             radarSphereView.pauseAnimation()
+        }
+        if (::miniLobbyView.isInitialized) {
+            miniLobbyView.pauseAnimation()
         }
         super.onPause()
     }
@@ -565,6 +1023,9 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (::radarSphereView.isInitialized) {
             radarSphereView.releaseAnimation()
+        }
+        if (::miniLobbyView.isInitialized) {
+            miniLobbyView.releaseAnimation()
         }
         super.onDestroy()
     }
@@ -838,9 +1299,82 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = 22
+                bottomMargin = 20
             }
         }
+
+        // Mini lobby debajo del radar
+        val lobbyCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeGradientCardDrawable(
+                topColor = colorSurfaceElevated,
+                bottomColor = colorSurface,
+                strokeColor = colorBorderStrong,
+                cornerRadiusPx = 24f,
+                strokeWidthPx = 2
+            )
+            setPadding(22, 18, 22, 20)
+            layoutParams = gap(18)
+        }
+
+        val lobbyHeaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = gap(12)
+        }
+
+        tvLobbyCharacterName = TextView(this).apply {
+            text = "Nexo"
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextPrimary)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        tvLobbyPointsBadge = TextView(this).apply {
+            text = "0 pts"
+            textSize = 12f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorBg)
+            background = makeLimeGradientPillDrawable()
+            setPadding(18, 6, 18, 6)
+        }
+
+        lobbyHeaderRow.addView(tvLobbyCharacterName)
+        lobbyHeaderRow.addView(tvLobbyPointsBadge)
+
+        val lobbyHeightPx = (resources.displayMetrics.density * 116f).toInt()
+        miniLobbyView = MiniLobbyView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                lobbyHeightPx
+            ).apply {
+                bottomMargin = 10
+            }
+        }
+
+        tvLobbyEquippedSummary = TextView(this).apply {
+            text = "Sin extras equipados · Canjea puntos ganados por buen uso"
+            textSize = 12f
+            setTextColor(colorTextSecondary)
+            layoutParams = gap(12)
+        }
+
+        btnOpenLobbyStudio = Button(this).apply {
+            text = "Nombre y canje de puntos"
+            textSize = 13f
+            isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextPrimary)
+            background = makeCardDrawable(colorInset, colorBorderStrong, 16f, 1)
+            setPadding(18, 14, 18, 14)
+            setOnClickListener { showLobbyStudioDialog() }
+        }
+
+        lobbyCard.addView(lobbyHeaderRow)
+        lobbyCard.addView(miniLobbyView)
+        lobbyCard.addView(tvLobbyEquippedSummary)
+        lobbyCard.addView(btnOpenLobbyStudio)
 
         val summaryStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -898,6 +1432,7 @@ class MainActivity : AppCompatActivity() {
         bottomRadarZone.addView(radarSphereView)
         bottomRadarZone.addView(tvRadarActiveBrace)
         bottomRadarZone.addView(tvRadarRealtimeDash)
+        bottomRadarZone.addView(lobbyCard)
         bottomRadarZone.addView(summaryStrip)
 
         statusScreenContainer.addView(topBar)
@@ -1277,7 +1812,22 @@ class MainActivity : AppCompatActivity() {
         tvStatusMetricCuts.text = "${prefs.getInt("total_blocks", 0)}"
     }
 
+    private fun refreshLobbyUi(enabled: Boolean) {
+        val equipped = getEquippedItemIds()
+        tvLobbyCharacterName.text = getCharacterName()
+        tvLobbyPointsBadge.text = "${getUsablePoints()} pts"
+        miniLobbyView.updateLobbyState(enabled && showingStatusScreen, equipped)
+
+        val equippedNames = lobbyCatalog.filter { it.id in equipped }.map { it.name }
+        tvLobbyEquippedSummary.text = if (equippedNames.isEmpty()) {
+            "Sin extras equipados · Canjea puntos ganados por buen uso"
+        } else {
+            "Equipado: ${equippedNames.joinToString(" · ")}"
+        }
+    }
+
     private fun refreshUi() {
+        syncPointsFromGoodUsage()
         val prefs = getPrefs()
         val enabled = prefs.getBoolean("enabled", true)
         val a11yOk = isAccessibilityServiceEnabled()
@@ -1300,6 +1850,7 @@ class MainActivity : AppCompatActivity() {
             statusScreenContainer.visibility = View.GONE
             settingsPanelContainer.visibility = View.GONE
             radarSphereView.setRadarActive(false)
+            miniLobbyView.updateLobbyState(false, getEquippedItemIds())
 
             val canEnableAccessibility = verifiedChecked || batteryOk
             btnOpenAccessibility.isEnabled = canEnableAccessibility
@@ -1326,6 +1877,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         refreshStatusMetricsOnly()
+        refreshLobbyUi(enabled)
 
         val radarActive = enabled && showingStatusScreen
         radarSphereView.setRadarActive(radarActive)
