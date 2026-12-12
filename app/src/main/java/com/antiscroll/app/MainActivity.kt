@@ -134,6 +134,13 @@ class MainActivity : AppCompatActivity() {
         val accentHex: String
     )
 
+    private data class EquippedVisuals(
+        val ropaColor: Int? = null,
+        val accesorioColor: Int? = null,
+        val mascotaColor: Int? = null,
+        val lobbyColor: Int? = null
+    )
+
     private val lobbyCatalog: List<LobbyItem> = buildLobbyCatalog()
 
     private fun buildLobbyCatalog(): List<LobbyItem> {
@@ -269,8 +276,21 @@ class MainActivity : AppCompatActivity() {
     private fun isItemEquipped(itemId: String): Boolean =
         getPrefs().getBoolean("item_equipped_$itemId", false)
 
-    private fun getEquippedItemIds(): Set<String> =
-        lobbyCatalog.filter { isItemUnlocked(it.id) && isItemEquipped(it.id) }.map { it.id }.toSet()
+    private fun getEquippedItems(): List<LobbyItem> =
+        lobbyCatalog.filter { isItemUnlocked(it.id) && isItemEquipped(it.id) }
+
+    private fun buildEquippedVisuals(equipped: List<LobbyItem>): EquippedVisuals {
+        val ropa = equipped.lastOrNull { it.category == "Ropa" }?.let { Color.parseColor(it.accentHex) }
+        val accesorio = equipped.lastOrNull { it.category == "Accesorio" }?.let { Color.parseColor(it.accentHex) }
+        val mascota = equipped.lastOrNull { it.category == "Mascota" }?.let { Color.parseColor(it.accentHex) }
+        val lobby = equipped.lastOrNull { it.category == "Lobby" }?.let { Color.parseColor(it.accentHex) }
+        return EquippedVisuals(
+            ropaColor = ropa,
+            accesorioColor = accesorio,
+            mascotaColor = mascota,
+            lobbyColor = lobby
+        )
+    }
 
     private fun makeCardDrawable(
         fillColor: Int = colorSurface,
@@ -485,7 +505,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         private var activeState = true
-        private var equippedIds: Set<String> = emptySet()
+        private var visuals: EquippedVisuals = EquippedVisuals()
         private var breathPhase = 0f
 
         private var hopLiftPx = 0f
@@ -547,8 +567,8 @@ class MainActivity : AppCompatActivity() {
                 val x = event.x
                 val y = event.y
                 val target = when {
-                    lampHitRect.contains(x, y) -> HopTarget.LAMP
-                    petHitRect.contains(x, y) -> HopTarget.PET
+                    visuals.lobbyColor != null && lampHitRect.contains(x, y) -> HopTarget.LAMP
+                    visuals.mascotaColor != null && petHitRect.contains(x, y) -> HopTarget.PET
                     characterHitRect.contains(x, y) -> HopTarget.CHARACTER
                     else -> HopTarget.SCENE
                 }
@@ -558,9 +578,9 @@ class MainActivity : AppCompatActivity() {
             return super.onTouchEvent(event)
         }
 
-        fun updateLobbyState(isActive: Boolean, equipped: Set<String>) {
+        fun updateLobbyState(isActive: Boolean, equippedVisuals: EquippedVisuals) {
             activeState = isActive
-            equippedIds = equipped
+            visuals = equippedVisuals
             if (isActive && !breathAnimator.isStarted) {
                 breathAnimator.start()
             } else if (isActive && breathAnimator.isPaused) {
@@ -617,13 +637,13 @@ class MainActivity : AppCompatActivity() {
             canvas.drawRoundRect(RectF(6f, floorTop, w - 6f, h - 6f - sceneHop), 22f, 22f, floorPaint)
             canvas.drawLine(20f, floorTop + 14f, w - 20f, floorTop + 14f, floorGridPaint)
 
-            // Elemento de lobby opcional: Lámpara Ámbar a la izquierda
+            // Elemento de lobby equipado (cualquier ítem de categoría "Lobby")
             val lx = w * 0.16f
             val baseY = floorTop + 6f
             lampHitRect.set(lx - 26f, baseY - 72f - lampHop, lx + 26f, baseY + 14f)
-            if ("lamp_zen" in equippedIds) {
+            visuals.lobbyColor?.let { lobbyCol ->
                 val lampTop = baseY - lampHop
-                accentPaint.color = Color.parseColor("#F59E0B")
+                accentPaint.color = lobbyCol
                 accentPaint.alpha = 48
                 canvas.drawCircle(lx, lampTop - 46f, 28f, accentPaint)
                 accentPaint.alpha = 255
@@ -636,12 +656,10 @@ class MainActivity : AppCompatActivity() {
             val footY = floorTop + 8f
             canvas.drawOval(RectF(cx - 34f, footY - 6f, cx + 34f, footY + 8f), shadowPaint)
 
-            // Torso / ropa
+            // Torso / ropa equipada (cualquier ítem de categoría "Ropa")
             val torsoTop = footY - 54f + bobOffset - charHop
             val torsoBottom = footY - 16f + bobOffset - charHop
-            bodyPaint.color = if ("hoodie_lime" in equippedIds) {
-                Color.parseColor("#CCFF00")
-            } else if (activeState) {
+            bodyPaint.color = visuals.ropaColor ?: if (activeState) {
                 Color.parseColor("#38BDF8")
             } else {
                 Color.parseColor("#64748B")
@@ -657,25 +675,25 @@ class MainActivity : AppCompatActivity() {
             canvas.drawCircle(cx, headCy, headR, strokePaint)
             characterHitRect.set(cx - 30f, headCy - headR - 12f, cx + 30f, footY + 12f)
 
-            // Ojos o visor
-            if ("visor_cyan" in equippedIds) {
-                accentPaint.color = Color.parseColor("#38BDF8")
+            // Ojos o accesorio equipado (cualquier ítem de categoría "Accesorio")
+            visuals.accesorioColor?.let { accCol ->
+                accentPaint.color = accCol
                 accentPaint.alpha = 255
                 canvas.drawRoundRect(RectF(cx - 15f, headCy - 6f, cx + 15f, headCy + 3f), 5f, 5f, accentPaint)
-            } else {
+            } ?: run {
                 accentPaint.color = Color.parseColor("#0B0D12")
                 accentPaint.alpha = 255
                 canvas.drawCircle(cx - 6f, headCy - 2f, 2.5f, accentPaint)
                 canvas.drawCircle(cx + 6f, headCy - 2f, 2.5f, accentPaint)
             }
 
-            // Mascota opcional a la derecha: Compañero Chip
+            // Mascota equipada a la derecha (cualquier ítem de categoría "Mascota")
             val px = w * 0.78f
             val py = footY - 12f + (bobOffset * 0.7f) - petHop
             petHitRect.set(px - 26f, py - 26f, px + 26f, footY + 14f)
-            if ("pet_bot" in equippedIds) {
+            visuals.mascotaColor?.let { petCol ->
                 canvas.drawOval(RectF(px - 18f, footY - 4f, px + 18f, footY + 6f), shadowPaint)
-                accentPaint.color = Color.parseColor("#FBBF24")
+                accentPaint.color = petCol
                 accentPaint.alpha = 255
                 canvas.drawRoundRect(RectF(px - 14f, py - 14f, px + 14f, py + 8f), 8f, 8f, accentPaint)
                 canvas.drawCircle(px - 5f, py - 5f, 2f, strokePaint)
@@ -2055,12 +2073,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshLobbyUi(enabled: Boolean) {
-        val equipped = getEquippedItemIds()
+        val equipped = getEquippedItems()
+        val visuals = buildEquippedVisuals(equipped)
         tvLobbyCharacterName.text = getCharacterName()
         tvLobbyPointsBadge.text = "${getUsablePoints()} pts"
-        miniLobbyView.updateLobbyState(enabled && showingStatusScreen, equipped)
+        miniLobbyView.updateLobbyState(enabled && showingStatusScreen, visuals)
 
-        val equippedNames = lobbyCatalog.filter { it.id in equipped }.map { it.name }
+        val equippedNames = equipped.map { it.name }
         tvLobbyEquippedSummary.text = if (equippedNames.isEmpty()) {
             "Sin extras equipados · Canjea puntos ganados por buen uso"
         } else {
@@ -2092,7 +2111,7 @@ class MainActivity : AppCompatActivity() {
             statusScreenContainer.visibility = View.GONE
             settingsPanelContainer.visibility = View.GONE
             radarSphereView.setRadarActive(false)
-            miniLobbyView.updateLobbyState(false, getEquippedItemIds())
+            miniLobbyView.updateLobbyState(false, buildEquippedVisuals(getEquippedItems()))
 
             val canEnableAccessibility = verifiedChecked || batteryOk
             btnOpenAccessibility.isEnabled = canEnableAccessibility
