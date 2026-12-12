@@ -149,7 +149,7 @@ class MainActivity : AppCompatActivity() {
         val lobbyShape: String = "lamp"
     )
 
-    // 25 ítems únicos distribuidos en exactamente 5 páginas (5 ítems por página: 1/5 a 5/5)
+    // 25 ítems únicos distribuidos en 5 páginas (1/5 a 5/5)
     private val lobbyCatalog: List<LobbyItem> = listOf(
         // Página 1/5
         LobbyItem("hoodie_lime", "Ropa", "Polerón Lima", 30, "#CCFF00", "hoodie"),
@@ -492,56 +492,34 @@ class MainActivity : AppCompatActivity() {
             SCENE
         }
 
-        private fun darkenColor(color: Int, factor: Float): Int {
-            val r = (Color.red(color) * factor).toInt().coerceIn(0, 255)
-            val g = (Color.green(color) * factor).toInt().coerceIn(0, 255)
-            val b = (Color.blue(color) * factor).toInt().coerceIn(0, 255)
-            return Color.rgb(r, g, b)
+        private val roomWallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
         }
-
-        private fun lightenColor(color: Int, mixFactor: Float): Int {
-            val r = (Color.red(color) + (255 - Color.red(color)) * mixFactor).toInt().coerceIn(0, 255)
-            val g = (Color.green(color) + (255 - Color.green(color)) * mixFactor).toInt().coerceIn(0, 255)
-            val b = (Color.blue(color) + (255 - Color.blue(color)) * mixFactor).toInt().coerceIn(0, 255)
-            return Color.rgb(r, g, b)
-        }
-
         private val floorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.parseColor("#0F131C")
         }
-        private val floorGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val floorPlankPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 1.2f
-            color = Color.parseColor("#1E2636")
+            color = Color.parseColor("#2A3242")
         }
-        private val contactShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.parseColor("#05070A")
-        }
-        private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val ambientShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
         }
-        private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val surfacePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
         }
         private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.WHITE
         }
-        private val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.parseColor("#111622")
+        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f
         }
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val contourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2.0f
-            color = Color.parseColor("#080B10")
-        }
-        private val stitchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 1.4f
-            pathEffect = DashPathEffect(floatArrayOf(5f, 4f), 0f)
+            color = Color.parseColor("#111622")
         }
 
         private var activeState = true
@@ -580,6 +558,14 @@ class MainActivity : AppCompatActivity() {
                 hopLiftPx = arc * 22f
                 invalidate()
             }
+        }
+
+        private fun shadeColor(color: Int, factor: Float): Int {
+            val a = Color.alpha(color)
+            val r = (Color.red(color) * factor).toInt().coerceIn(0, 255)
+            val g = (Color.green(color) * factor).toInt().coerceIn(0, 255)
+            val b = (Color.blue(color) * factor).toInt().coerceIn(0, 255)
+            return Color.argb(a, r, g, b)
         }
 
         private fun playPixelKeySound(target: HopTarget) {
@@ -655,93 +641,187 @@ class MainActivity : AppCompatActivity() {
             toneGenerator = null
         }
 
-        private fun drawLobbyObject(canvas: Canvas, lx: Float, baseY: Float, color: Int, shape: String) {
-            val top = baseY - (if (activeHopTarget == HopTarget.LAMP || activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f)
-            val lightCol = lightenColor(color, 0.35f)
-            val darkCol = darkenColor(color, 0.52f)
-
-            accentPaint.shader = LinearGradient(
-                lx - 18f, top - 56f, lx + 18f, top,
-                lightCol, darkCol, Shader.TileMode.CLAMP
+        private fun drawContactShadow(
+            canvas: Canvas,
+            cx: Float,
+            y: Float,
+            rx: Float,
+            ry: Float,
+            alpha: Int = 135
+        ) {
+            ambientShadowPaint.shader = RadialGradient(
+                cx, y, rx,
+                intArrayOf(Color.argb(alpha, 4, 6, 10), Color.argb(0, 4, 6, 10)),
+                floatArrayOf(0.15f, 1.0f),
+                Shader.TileMode.CLAMP
             )
-            accentPaint.alpha = 255
+            canvas.drawOval(RectF(cx - rx, y - ry, cx + rx, y + ry), ambientShadowPaint)
+            ambientShadowPaint.shader = null
+        }
+
+        private fun drawLobbyObject(
+            canvas: Canvas,
+            lx: Float,
+            baseY: Float,
+            color: Int,
+            shape: String
+        ) {
+            val top = baseY - (if (activeHopTarget == HopTarget.LAMP || activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f)
+            val dark = shadeColor(color, 0.52f)
+            val mid = shadeColor(color, 0.88f)
+            val light = shadeColor(color, 1.25f)
+
+            drawContactShadow(canvas, lx, baseY + 3f, 22f, 6f, 120)
 
             when (shape) {
                 "bonsai" -> {
-                    // Maceta cerámica con sombra y copa frondosa por capas
-                    canvas.drawOval(RectF(lx - 18f, top - 3f, lx + 18f, top + 6f), contactShadowPaint)
-                    bodyPaint.shader = LinearGradient(
-                        lx - 13f, top - 16f, lx + 13f, top,
-                        Color.parseColor("#A16207"), Color.parseColor("#451A03"), Shader.TileMode.CLAMP
+                    val potRect = RectF(lx - 15f, top - 16f, lx + 15f, top + 2f)
+                    surfacePaint.shader = LinearGradient(
+                        potRect.left, potRect.top, potRect.right, potRect.bottom,
+                        intArrayOf(
+                            Color.parseColor("#A16207"),
+                            Color.parseColor("#713F12"),
+                            Color.parseColor("#422006")
+                        ),
+                        null, Shader.TileMode.CLAMP
                     )
-                    canvas.drawRoundRect(RectF(lx - 13f, top - 16f, lx + 13f, top), 5f, 5f, bodyPaint)
-                    canvas.drawRoundRect(RectF(lx - 13f, top - 16f, lx + 13f, top), 5f, 5f, strokePaint)
-                    bodyPaint.shader = null
+                    canvas.drawRoundRect(potRect, 5f, 5f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawRoundRect(potRect, 5f, 5f, contourPaint)
 
-                    canvas.drawRect(lx - 2.5f, top - 28f, lx + 2.5f, top - 15f, detailPaint)
-                    canvas.drawCircle(lx - 9f, top - 26f, 11f, accentPaint)
-                    canvas.drawCircle(lx + 9f, top - 24f, 10f, accentPaint)
-                    canvas.drawCircle(lx, top - 35f, 13f, accentPaint)
+                    val trunk = Path().apply {
+                        moveTo(lx - 3f, top - 16f)
+                        quadTo(lx - 7f, top - 28f, lx, top - 36f)
+                        lineTo(lx + 5f, top - 35f)
+                        quadTo(lx + 1f, top - 26f, lx + 3f, top - 16f)
+                        close()
+                    }
+                    surfacePaint.color = Color.parseColor("#5C3A21")
+                    canvas.drawPath(trunk, surfacePaint)
 
-                    highlightPaint.alpha = 55
-                    canvas.drawCircle(lx - 3f, top - 39f, 4.5f, highlightPaint)
-                    highlightPaint.alpha = 255
+                    val canopies = listOf(
+                        Triple(lx - 10f, top - 32f, 11f),
+                        Triple(lx + 11f, top - 30f, 10f),
+                        Triple(lx, top - 41f, 13f)
+                    )
+                    canopies.forEach { (fx, fy, fr) ->
+                        surfacePaint.shader = RadialGradient(
+                            fx - fr * 0.35f, fy - fr * 0.35f, fr * 1.2f,
+                            light, dark, Shader.TileMode.CLAMP
+                        )
+                        canvas.drawCircle(fx, fy, fr, surfacePaint)
+                        surfacePaint.shader = null
+                        canvas.drawCircle(fx, fy, fr, contourPaint)
+                    }
                 }
                 "shelf" -> {
-                    canvas.drawOval(RectF(lx - 20f, top - 2f, lx + 20f, top + 6f), contactShadowPaint)
-                    canvas.drawRect(lx - 16f, top - 46f, lx - 12f, top, detailPaint)
-                    canvas.drawRect(lx + 12f, top - 46f, lx + 16f, top, detailPaint)
-                    canvas.drawRoundRect(RectF(lx - 20f, top - 44f, lx + 20f, top - 36f), 4f, 4f, accentPaint)
-                    canvas.drawRoundRect(RectF(lx - 20f, top - 22f, lx + 20f, top - 14f), 4f, 4f, accentPaint)
-                    canvas.drawRoundRect(RectF(lx - 20f, top - 44f, lx + 20f, top - 36f), 4f, 4f, strokePaint)
-                    canvas.drawRoundRect(RectF(lx - 20f, top - 22f, lx + 20f, top - 14f), 4f, 4f, strokePaint)
+                    val topBoard = RectF(lx - 21f, top - 46f, lx + 21f, top - 38f)
+                    val botBoard = RectF(lx - 21f, top - 22f, lx + 21f, top - 14f)
+                    val woodGrad = LinearGradient(
+                        lx - 21f, top - 46f, lx + 21f, top - 14f,
+                        light, dark, Shader.TileMode.CLAMP
+                    )
+                    surfacePaint.shader = woodGrad
+                    canvas.drawRoundRect(topBoard, 4f, 4f, surfacePaint)
+                    canvas.drawRoundRect(botBoard, 4f, 4f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawRoundRect(topBoard, 4f, 4f, contourPaint)
+                    canvas.drawRoundRect(botBoard, 4f, 4f, contourPaint)
+
+                    surfacePaint.color = Color.parseColor("#334155")
+                    canvas.drawRect(lx - 17f, top - 46f, lx - 13f, top + 2f, surfacePaint)
+                    canvas.drawRect(lx + 13f, top - 46f, lx + 17f, top + 2f, surfacePaint)
                 }
                 "rug" -> {
-                    canvas.drawRoundRect(RectF(lx - 24f, top - 7f, lx + 24f, top + 6f), 8f, 8f, accentPaint)
-                    canvas.drawRoundRect(RectF(lx - 24f, top - 7f, lx + 24f, top + 6f), 8f, 8f, strokePaint)
-                    stitchPaint.color = lightCol
-                    canvas.drawRoundRect(RectF(lx - 18f, top - 4f, lx + 18f, top + 3f), 6f, 6f, stitchPaint)
+                    val rugRect = RectF(lx - 26f, top - 7f, lx + 26f, top + 7f)
+                    surfacePaint.shader = LinearGradient(
+                        rugRect.left, rugRect.top, rugRect.right, rugRect.bottom,
+                        mid, dark, Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(rugRect, 7f, 7f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawRoundRect(rugRect, 7f, 7f, contourPaint)
+
+                    rimPaint.color = light
+                    canvas.drawRoundRect(RectF(lx - 20f, top - 4f, lx + 20f, top + 4f), 5f, 5f, rimPaint)
                 }
                 "clock" -> {
-                    canvas.drawOval(RectF(lx - 16f, top - 3f, lx + 16f, top + 6f), contactShadowPaint)
-                    canvas.drawRect(lx - 2f, top - 18f, lx + 2f, top, detailPaint)
-                    canvas.drawCircle(lx, top - 34f, 16f, accentPaint)
-                    canvas.drawCircle(lx, top - 34f, 16f, strokePaint)
-                    canvas.drawCircle(lx, top - 34f, 12.5f, detailPaint)
-                    highlightPaint.alpha = 190
-                    canvas.drawLine(lx, top - 34f, lx, top - 42f, highlightPaint.apply { strokeWidth = 2.2f })
-                    canvas.drawLine(lx, top - 34f, lx + 7f, top - 34f, highlightPaint)
-                    highlightPaint.alpha = 255
+                    val r = 17f
+                    val cy = top - 34f
+                    surfacePaint.shader = RadialGradient(
+                        lx - 5f, cy - 5f, r * 1.25f,
+                        light, dark, Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(lx, cy, r, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawCircle(lx, cy, r, contourPaint)
+
+                    surfacePaint.color = Color.parseColor("#F8FAFC")
+                    canvas.drawCircle(lx, cy, r - 3.5f, surfacePaint)
+
+                    contourPaint.strokeWidth = 2.2f
+                    canvas.drawLine(lx, cy, lx, cy - 9f, contourPaint)
+                    canvas.drawLine(lx, cy, lx + 7f, cy, contourPaint)
+                    contourPaint.strokeWidth = 2.0f
+
+                    highlightPaint.color = Color.argb(95, 255, 255, 255)
+                    canvas.drawArc(RectF(lx - 11f, cy - 11f, lx + 11f, cy + 11f), 205f, 65f, false, highlightPaint)
                 }
                 "lantern" -> {
-                    canvas.drawOval(RectF(lx - 15f, top - 3f, lx + 15f, top + 6f), contactShadowPaint)
-                    canvas.drawRect(lx - 2f, top - 56f, lx + 2f, top - 44f, detailPaint)
-                    canvas.drawRoundRect(RectF(lx - 12f, top - 44f, lx + 12f, top - 12f), 7f, 7f, accentPaint)
-                    canvas.drawRoundRect(RectF(lx - 12f, top - 44f, lx + 12f, top - 12f), 7f, 7f, strokePaint)
-                    highlightPaint.alpha = 65
-                    canvas.drawRoundRect(RectF(lx - 8f, top - 39f, lx - 3f, top - 18f), 3f, 3f, highlightPaint)
-                    highlightPaint.alpha = 255
+                    surfacePaint.shader = RadialGradient(
+                        lx, top - 30f, 34f,
+                        Color.argb(85, Color.red(light), Color.green(light), Color.blue(light)),
+                        Color.argb(0, Color.red(color), Color.green(color), Color.blue(color)),
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(lx, top - 30f, 34f, surfacePaint)
+                    surfacePaint.shader = null
+
+                    surfacePaint.color = Color.parseColor("#475569")
+                    canvas.drawRect(lx - 2f, top - 56f, lx + 2f, top - 45f, surfacePaint)
+
+                    val bodyRect = RectF(lx - 13f, top - 45f, lx + 13f, top - 12f)
+                    surfacePaint.shader = LinearGradient(
+                        bodyRect.left, bodyRect.top, bodyRect.right, bodyRect.bottom,
+                        light, mid, Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(bodyRect, 7f, 7f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawRoundRect(bodyRect, 7f, 7f, contourPaint)
                 }
-                else -> { // "lamp"
-                    canvas.drawOval(RectF(lx - 16f, top - 3f, lx + 16f, top + 6f), contactShadowPaint)
-                    val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        shader = RadialGradient(
-                            lx, top - 46f, 34f,
-                            Color.argb(95, Color.red(color), Color.green(color), Color.blue(color)),
-                            Color.TRANSPARENT,
-                            Shader.TileMode.CLAMP
-                        )
+                else -> {
+                    surfacePaint.shader = RadialGradient(
+                        lx, top - 46f, 36f,
+                        Color.argb(95, Color.red(light), Color.green(light), Color.blue(light)),
+                        Color.argb(0, Color.red(color), Color.green(color), Color.blue(color)),
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(lx, top - 46f, 36f, surfacePaint)
+                    surfacePaint.shader = null
+
+                    surfacePaint.color = Color.parseColor("#64748B")
+                    canvas.drawRoundRect(RectF(lx - 10f, top - 6f, lx + 10f, top + 2f), 4f, 4f, surfacePaint)
+                    canvas.drawRect(lx - 2.5f, top - 38f, lx + 2.5f, top - 5f, surfacePaint)
+
+                    val shadePath = Path().apply {
+                        moveTo(lx - 9f, top - 56f)
+                        lineTo(lx + 9f, top - 56f)
+                        lineTo(lx + 17f, top - 36f)
+                        lineTo(lx - 17f, top - 36f)
+                        close()
                     }
-                    canvas.drawCircle(lx, top - 46f, 34f, glowPaint)
-                    canvas.drawRect(lx - 3f, top - 40f, lx + 3f, top, detailPaint)
-                    canvas.drawRoundRect(RectF(lx - 15f, top - 56f, lx + 15f, top - 38f), 9f, 9f, accentPaint)
-                    canvas.drawRoundRect(RectF(lx - 15f, top - 56f, lx + 15f, top - 38f), 9f, 9f, strokePaint)
+                    surfacePaint.shader = LinearGradient(
+                        lx - 17f, top - 56f, lx + 17f, top - 36f,
+                        light, dark, Shader.TileMode.CLAMP
+                    )
+                    canvas.drawPath(shadePath, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawPath(shadePath, contourPaint)
                 }
             }
-            accentPaint.shader = null
         }
 
-        private fun drawCharacterClothing(
+        private fun drawCharacterBodyAndClothing(
             canvas: Canvas,
             cx: Float,
             torsoTop: Float,
@@ -749,234 +829,349 @@ class MainActivity : AppCompatActivity() {
             color: Int,
             shape: String
         ) {
-            val lightCol = lightenColor(color, 0.34f)
-            val darkCol = darkenColor(color, 0.50f)
-            val rect = RectF(cx - 23f, torsoTop, cx + 23f, torsoBottom)
-
-            bodyPaint.shader = LinearGradient(
+            val dark = shadeColor(color, 0.54f)
+            val light = shadeColor(color, 1.24f)
+            val clothGrad = LinearGradient(
                 cx - 24f, torsoTop, cx + 24f, torsoBottom,
-                lightCol, darkCol, Shader.TileMode.CLAMP
+                light, dark, Shader.TileMode.CLAMP
             )
+
+            val legTop = torsoBottom - 4f
+            val legBottom = torsoBottom + 14f
+            surfacePaint.color = Color.parseColor("#1E293B")
+            canvas.drawRoundRect(RectF(cx - 15f, legTop, cx - 3f, legBottom), 5f, 5f, surfacePaint)
+            canvas.drawRoundRect(RectF(cx + 3f, legTop, cx + 15f, legBottom), 5f, 5f, surfacePaint)
+            canvas.drawRoundRect(RectF(cx - 15f, legTop, cx - 3f, legBottom), 5f, 5f, contourPaint)
+            canvas.drawRoundRect(RectF(cx + 3f, legTop, cx + 15f, legBottom), 5f, 5f, contourPaint)
+
+            surfacePaint.shader = clothGrad
+            canvas.drawRoundRect(RectF(cx - 29f, torsoTop + 4f, cx - 19f, torsoBottom - 4f), 6f, 6f, surfacePaint)
+            canvas.drawRoundRect(RectF(cx + 19f, torsoTop + 4f, cx + 29f, torsoBottom - 4f), 6f, 6f, surfacePaint)
+
+            val torsoRect = RectF(cx - 22f, torsoTop, cx + 22f, torsoBottom)
+            if (shape == "poncho") {
+                val ponchoPath = Path().apply {
+                    moveTo(cx, torsoTop - 5f)
+                    lineTo(cx + 31f, torsoBottom + 5f)
+                    lineTo(cx - 31f, torsoBottom + 5f)
+                    close()
+                }
+                canvas.drawPath(ponchoPath, surfacePaint)
+                surfacePaint.shader = null
+                canvas.drawPath(ponchoPath, contourPaint)
+                rimPaint.color = light
+                canvas.drawLine(cx - 22f, torsoBottom + 2f, cx + 22f, torsoBottom + 2f, rimPaint)
+                return
+            }
+
+            canvas.drawRoundRect(torsoRect, 14f, 14f, surfacePaint)
+            surfacePaint.shader = null
 
             when (shape) {
                 "jacket" -> {
-                    canvas.drawRoundRect(rect, 13f, 13f, bodyPaint)
-                    canvas.drawRoundRect(rect, 13f, 13f, strokePaint)
-                    // Solapas y cremallera central
-                    canvas.drawLine(cx, torsoTop + 5f, cx, torsoBottom - 2f, strokePaint)
-                    canvas.drawLine(cx - 11f, torsoTop + 3f, cx - 2f, torsoTop + 13f, strokePaint)
-                    canvas.drawLine(cx + 11f, torsoTop + 3f, cx + 2f, torsoTop + 13f, strokePaint)
+                    rimPaint.color = light
+                    canvas.drawLine(cx, torsoTop + 3f, cx, torsoBottom - 3f, rimPaint)
+                    canvas.drawLine(cx - 13f, torsoTop + 9f, cx - 2f, torsoTop + 15f, contourPaint)
+                    canvas.drawLine(cx + 13f, torsoTop + 9f, cx + 2f, torsoTop + 15f, contourPaint)
                 }
                 "cardigan" -> {
-                    canvas.drawRoundRect(rect, 13f, 13f, bodyPaint)
-                    canvas.drawRoundRect(rect, 13f, 13f, strokePaint)
-                    canvas.drawLine(cx, torsoTop + 3f, cx, torsoBottom - 2f, strokePaint)
-                    canvas.drawCircle(cx + 5f, torsoTop + 11f, 2.2f, detailPaint)
-                    canvas.drawCircle(cx + 5f, torsoTop + 21f, 2.2f, detailPaint)
+                    canvas.drawLine(cx, torsoTop + 3f, cx, torsoBottom - 2f, contourPaint)
+                    highlightPaint.color = Color.parseColor("#E2E8F0")
+                    canvas.drawCircle(cx + 5f, torsoTop + 11f, 2.3f, highlightPaint)
+                    canvas.drawCircle(cx + 5f, torsoTop + 20f, 2.3f, highlightPaint)
                 }
                 "parka" -> {
-                    canvas.drawRoundRect(RectF(cx - 25f, torsoTop - 3f, cx + 25f, torsoBottom + 2f), 14f, 14f, bodyPaint)
-                    canvas.drawRoundRect(RectF(cx - 25f, torsoTop - 3f, cx + 25f, torsoBottom + 2f), 14f, 14f, strokePaint)
-                    stitchPaint.color = lightCol
-                    canvas.drawRoundRect(RectF(cx - 18f, torsoTop + 4f, cx + 18f, torsoBottom - 5f), 9f, 9f, stitchPaint)
-                }
-                "poncho" -> {
-                    val path = Path().apply {
-                        moveTo(cx, torsoTop - 5f)
-                        lineTo(cx - 30f, torsoBottom + 5f)
-                        lineTo(cx + 30f, torsoBottom + 5f)
-                        close()
-                    }
-                    canvas.drawPath(path, bodyPaint)
-                    canvas.drawPath(path, strokePaint)
-                    stitchPaint.color = lightCol
-                    canvas.drawLine(cx - 22f, torsoBottom + 1f, cx + 22f, torsoBottom + 1f, stitchPaint)
+                    surfacePaint.color = shadeColor(color, 1.12f)
+                    canvas.drawRoundRect(RectF(cx - 16f, torsoTop - 5f, cx + 16f, torsoTop + 7f), 6f, 6f, surfacePaint)
+                    canvas.drawRoundRect(RectF(cx - 16f, torsoTop - 5f, cx + 16f, torsoTop + 7f), 6f, 6f, contourPaint)
                 }
                 "trench" -> {
-                    canvas.drawRoundRect(rect, 12f, 12f, bodyPaint)
-                    canvas.drawRoundRect(rect, 12f, 12f, strokePaint)
-                    canvas.drawRect(cx - 22f, torsoBottom - 12f, cx + 22f, torsoBottom - 7f, detailPaint)
-                    canvas.drawRect(cx - 4f, torsoBottom - 13f, cx + 4f, torsoBottom - 6f, strokePaint)
+                    surfacePaint.color = dark
+                    canvas.drawRect(cx - 21f, torsoBottom - 13f, cx + 21f, torsoBottom - 7f, surfacePaint)
+                    highlightPaint.color = Color.parseColor("#E2E8F0")
+                    canvas.drawRect(cx - 4f, torsoBottom - 14f, cx + 4f, torsoBottom - 6f, highlightPaint)
                 }
                 "vest" -> {
-                    canvas.drawRoundRect(rect, 13f, 13f, bodyPaint)
-                    canvas.drawRoundRect(rect, 13f, 13f, strokePaint)
-                    bodyPaint.shader = null
-                    bodyPaint.color = lightenColor(Color.parseColor("#1E293B"), 0.15f)
-                    canvas.drawRoundRect(RectF(cx - 10f, torsoTop + 2f, cx + 10f, torsoBottom - 2f), 6f, 6f, bodyPaint)
+                    surfacePaint.color = Color.parseColor("#334155")
+                    canvas.drawRoundRect(RectF(cx - 10f, torsoTop + 2f, cx + 10f, torsoBottom - 2f), 5f, 5f, surfacePaint)
+                    rimPaint.color = light
+                    canvas.drawRoundRect(RectF(cx - 20f, torsoTop + 2f, cx - 10f, torsoBottom - 2f), 6f, 6f, rimPaint)
+                    canvas.drawRoundRect(RectF(cx + 10f, torsoTop + 2f, cx + 20f, torsoBottom - 2f), 6f, 6f, rimPaint)
                 }
-                else -> { // "hoodie"
-                    canvas.drawRoundRect(rect, 14f, 14f, bodyPaint)
-                    canvas.drawRoundRect(rect, 14f, 14f, strokePaint)
-                    stitchPaint.color = lightCol
-                    canvas.drawRoundRect(RectF(cx - 14f, torsoTop + 7f, cx + 14f, torsoBottom - 8f), 7f, 7f, stitchPaint)
+                else -> {
+                    rimPaint.color = light
+                    canvas.drawRoundRect(RectF(cx - 14f, torsoTop + 5f, cx + 14f, torsoTop + 13f), 6f, 6f, rimPaint)
+                    canvas.drawRoundRect(RectF(cx - 14f, torsoBottom - 15f, cx + 14f, torsoBottom - 5f), 6f, 6f, contourPaint)
                 }
             }
 
-            bodyPaint.shader = null
+            canvas.drawRoundRect(torsoRect, 14f, 14f, contourPaint)
         }
 
-        private fun drawHeadAccessory(
+        private fun renderEyes(canvas: Canvas, cx: Float, headCy: Float, isBlinking: Boolean) {
+            if (isBlinking) {
+                contourPaint.strokeWidth = 2.0f
+                canvas.drawLine(cx - 9f, headCy + 1f, cx - 3f, headCy + 1f, contourPaint)
+                canvas.drawLine(cx + 3f, headCy + 1f, cx + 9f, headCy + 1f, contourPaint)
+            } else {
+                surfacePaint.color = Color.parseColor("#0F172A")
+                canvas.drawCircle(cx - 6f, headCy + 1f, 3.2f, surfacePaint)
+                canvas.drawCircle(cx + 6f, headCy + 1f, 3.2f, surfacePaint)
+                highlightPaint.color = Color.WHITE
+                canvas.drawCircle(cx - 7.1f, headCy - 0.1f, 1.2f, highlightPaint)
+                canvas.drawCircle(cx + 4.9f, headCy - 0.1f, 1.2f, highlightPaint)
+            }
+        }
+
+        private fun drawHeadAndAccessory(
             canvas: Canvas,
             cx: Float,
             headCy: Float,
             headR: Float,
-            color: Int,
+            color: Int?,
             shape: String
         ) {
-            val lightCol = lightenColor(color, 0.42f)
-            val darkCol = darkenColor(color, 0.48f)
-
-            accentPaint.shader = LinearGradient(
-                cx - 18f, headCy - 12f, cx + 18f, headCy + 10f,
-                lightCol, darkCol, Shader.TileMode.CLAMP
+            surfacePaint.shader = RadialGradient(
+                cx - 6f, headCy - 7f, headR * 1.3f,
+                Color.parseColor("#FFFFFF"),
+                Color.parseColor("#CBD5E1"),
+                Shader.TileMode.CLAMP
             )
-            accentPaint.alpha = 255
+            canvas.drawCircle(cx, headCy, headR, surfacePaint)
+            surfacePaint.shader = null
+            canvas.drawCircle(cx, headCy, headR, contourPaint)
+
+            surfacePaint.shader = LinearGradient(
+                cx - headR, headCy - headR, cx + headR, headCy - 4f,
+                Color.parseColor("#334155"), Color.parseColor("#0F172A"),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawArc(
+                RectF(cx - headR, headCy - headR, cx + headR, headCy + headR * 0.4f),
+                185f, 170f, true, surfacePaint
+            )
+            surfacePaint.shader = null
+            canvas.drawArc(
+                RectF(cx - headR, headCy - headR, cx + headR, headCy + headR * 0.4f),
+                185f, 170f, true, contourPaint
+            )
+
+            val isBlinking = activeState && ((breathPhase * 20f) % 20f) > 19.3f
+
+            if (color == null) {
+                renderEyes(canvas, cx, headCy, isBlinking)
+                return
+            }
+
+            val dark = shadeColor(color, 0.52f)
+            val light = shadeColor(color, 1.32f)
 
             when (shape) {
                 "mask" -> {
-                    val maskRect = RectF(cx - 16.5f, headCy - 7.5f, cx + 16.5f, headCy + 4.5f)
-                    canvas.drawRoundRect(maskRect, 8f, 8f, accentPaint)
-                    canvas.drawRoundRect(maskRect, 8f, 8f, strokePaint)
-                    canvas.drawCircle(cx - 6.5f, headCy - 1.5f, 2.5f, detailPaint)
-                    canvas.drawCircle(cx + 6.5f, headCy - 1.5f, 2.5f, detailPaint)
-                    highlightPaint.alpha = 180
-                    canvas.drawLine(cx - 12f, headCy - 4.5f, cx - 2f, headCy - 4.5f, highlightPaint.apply { strokeWidth = 1.6f })
-                    highlightPaint.alpha = 255
+                    val maskRect = RectF(cx - 17f, headCy - 6f, cx + 17f, headCy + 6f)
+                    surfacePaint.shader = LinearGradient(
+                        maskRect.left, maskRect.top, maskRect.right, maskRect.bottom,
+                        light, dark, Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(maskRect, 8f, 8f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawRoundRect(maskRect, 8f, 8f, contourPaint)
+
+                    surfacePaint.color = Color.parseColor("#0F172A")
+                    canvas.drawCircle(cx - 6.5f, headCy, 3.0f, surfacePaint)
+                    canvas.drawCircle(cx + 6.5f, headCy, 3.0f, surfacePaint)
+                    highlightPaint.color = Color.argb(135, 255, 255, 255)
+                    canvas.drawLine(cx - 13f, headCy - 3f, cx - 2f, headCy - 3f, highlightPaint)
                 }
                 "headset" -> {
-                    val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.STROKE
-                        strokeWidth = 3.8f
-                        color = lightCol
-                    }
+                    renderEyes(canvas, cx, headCy, isBlinking)
+                    rimPaint.color = light
+                    rimPaint.strokeWidth = 3.2f
                     canvas.drawArc(
-                        RectF(cx - headR - 4f, headCy - headR - 4f, cx + headR + 4f, headCy + headR),
-                        180f, 180f, false, bandPaint
+                        RectF(cx - headR - 3f, headCy - headR - 3f, cx + headR + 3f, headCy + headR - 1f),
+                        190f, 160f, false, rimPaint
                     )
-                    canvas.drawRoundRect(RectF(cx - headR - 6.5f, headCy - 5.5f, cx - headR + 2f, headCy + 7.5f), 4f, 4f, accentPaint)
-                    canvas.drawRoundRect(RectF(cx + headR - 2f, headCy - 5.5f, cx + headR + 6.5f, headCy + 7.5f), 4f, 4f, accentPaint)
-                    canvas.drawRoundRect(RectF(cx - headR - 6.5f, headCy - 5.5f, cx - headR + 2f, headCy + 7.5f), 4f, 4f, strokePaint)
-                    canvas.drawRoundRect(RectF(cx + headR - 2f, headCy - 5.5f, cx + headR + 6.5f, headCy + 7.5f), 4f, 4f, strokePaint)
+                    rimPaint.strokeWidth = 1.5f
+
+                    val earGrad = LinearGradient(
+                        cx - headR - 6f, headCy - 6f, cx - headR + 3f, headCy + 8f,
+                        light, dark, Shader.TileMode.CLAMP
+                    )
+                    surfacePaint.shader = earGrad
+                    canvas.drawRoundRect(RectF(cx - headR - 6f, headCy - 5f, cx - headR + 3f, headCy + 7f), 4f, 4f, surfacePaint)
+                    canvas.drawRoundRect(RectF(cx + headR - 3f, headCy - 5f, cx + headR + 6f, headCy + 7f), 4f, 4f, surfacePaint)
+                    surfacePaint.shader = null
                 }
                 "monocle" -> {
-                    canvas.drawCircle(cx - 6.5f, headCy - 2f, 2.4f, detailPaint)
-                    canvas.drawCircle(cx + 6.5f, headCy - 2f, 2.4f, detailPaint)
-                    val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.STROKE
-                        strokeWidth = 2.6f
-                        color = lightCol
-                    }
-                    canvas.drawCircle(cx + 7f, headCy - 1f, 6.8f, rimPaint)
-                    highlightPaint.alpha = 140
-                    canvas.drawCircle(cx + 5f, headCy - 3.5f, 1.8f, highlightPaint)
-                    highlightPaint.alpha = 255
+                    renderEyes(canvas, cx, headCy, isBlinking)
+                    rimPaint.color = light
+                    rimPaint.strokeWidth = 2.4f
+                    canvas.drawCircle(cx + 6.5f, headCy + 1f, 6.8f, rimPaint)
+                    rimPaint.strokeWidth = 1.5f
+                    highlightPaint.color = Color.argb(120, 255, 255, 255)
+                    canvas.drawCircle(cx + 4.5f, headCy - 1.5f, 2.0f, highlightPaint)
                 }
                 "band" -> {
-                    canvas.drawRoundRect(RectF(cx - headR + 1f, headCy - 11.5f, cx + headR - 1f, headCy - 5f), 4f, 4f, accentPaint)
-                    canvas.drawRoundRect(RectF(cx - headR + 1f, headCy - 11.5f, cx + headR - 1f, headCy - 5f), 4f, 4f, strokePaint)
-                    canvas.drawCircle(cx - 6.5f, headCy - 1f, 2.4f, detailPaint)
-                    canvas.drawCircle(cx + 6.5f, headCy - 1f, 2.4f, detailPaint)
+                    renderEyes(canvas, cx, headCy, isBlinking)
+                    val bandRect = RectF(cx - headR + 1f, headCy - 10f, cx + headR - 1f, headCy - 4f)
+                    surfacePaint.shader = LinearGradient(
+                        bandRect.left, bandRect.top, bandRect.right, bandRect.bottom,
+                        light, dark, Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(bandRect, 3f, 3f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawRoundRect(bandRect, 3f, 3f, contourPaint)
                 }
                 "collar" -> {
-                    canvas.drawCircle(cx - 6.5f, headCy - 2f, 2.4f, detailPaint)
-                    canvas.drawCircle(cx + 6.5f, headCy - 2f, 2.4f, detailPaint)
-                    canvas.drawRoundRect(RectF(cx - 17f, headCy + headR - 3f, cx + 17f, headCy + headR + 4f), 4f, 4f, accentPaint)
-                    canvas.drawRoundRect(RectF(cx - 17f, headCy + headR - 3f, cx + 17f, headCy + headR + 4f), 4f, 4f, strokePaint)
+                    renderEyes(canvas, cx, headCy, isBlinking)
+                    val collarRect = RectF(cx - 17f, headCy + headR - 4f, cx + 17f, headCy + headR + 4f)
+                    surfacePaint.shader = LinearGradient(
+                        collarRect.left, collarRect.top, collarRect.right, collarRect.bottom,
+                        light, dark, Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(collarRect, 4f, 4f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawRoundRect(collarRect, 4f, 4f, contourPaint)
                 }
-                else -> { // "visor"
-                    val visorRect = RectF(cx - 15.5f, headCy - 6.5f, cx + 15.5f, headCy + 3.5f)
-                    canvas.drawRoundRect(visorRect, 6f, 6f, accentPaint)
-                    canvas.drawRoundRect(visorRect, 6f, 6f, strokePaint)
-                    highlightPaint.alpha = 185
-                    canvas.drawLine(cx - 11f, headCy - 3.5f, cx - 2f, headCy - 3.5f, highlightPaint.apply { strokeWidth = 1.7f })
-                    highlightPaint.alpha = 255
+                else -> {
+                    val visorRect = RectF(cx - 16f, headCy - 5f, cx + 16f, headCy + 5f)
+                    surfacePaint.shader = LinearGradient(
+                        visorRect.left, visorRect.top, visorRect.right, visorRect.bottom,
+                        light, dark, Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(visorRect, 5f, 5f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawRoundRect(visorRect, 5f, 5f, contourPaint)
+
+                    highlightPaint.color = Color.argb(150, 255, 255, 255)
+                    canvas.drawLine(cx - 12f, headCy - 2f, cx - 2f, headCy - 2f, highlightPaint)
                 }
             }
-            accentPaint.shader = null
         }
 
-        private fun drawPet(canvas: Canvas, px: Float, py: Float, footY: Float, color: Int, shape: String) {
-            val lightCol = lightenColor(color, 0.36f)
-            val darkCol = darkenColor(color, 0.50f)
+        private fun drawPet(
+            canvas: Canvas,
+            px: Float,
+            py: Float,
+            footY: Float,
+            color: Int,
+            shape: String
+        ) {
+            drawContactShadow(canvas, px, footY + 3f, 19f, 5f, 125)
 
-            canvas.drawOval(RectF(px - 19f, footY - 4f, px + 19f, footY + 6f), contactShadowPaint)
-            accentPaint.shader = LinearGradient(
-                px - 16f, py - 22f, px + 16f, py + 9f,
-                lightCol, darkCol, Shader.TileMode.CLAMP
+            val dark = shadeColor(color, 0.52f)
+            val light = shadeColor(color, 1.28f)
+            val grad = RadialGradient(
+                px - 5f, py - 8f, 20f,
+                light, dark, Shader.TileMode.CLAMP
             )
-            accentPaint.alpha = 255
 
             when (shape) {
                 "fox" -> {
+                    surfacePaint.shader = grad
+                    canvas.drawOval(RectF(px + 6f, py - 6f, px + 24f, py + 8f), surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawOval(RectF(px + 6f, py - 6f, px + 24f, py + 8f), contourPaint)
+
+                    surfacePaint.color = light
                     val leftEar = Path().apply {
-                        moveTo(px - 12f, py - 12f)
-                        lineTo(px - 7f, py - 25f)
-                        lineTo(px - 2f, py - 12f)
+                        moveTo(px - 12f, py - 11f)
+                        lineTo(px - 7f, py - 24f)
+                        lineTo(px - 2f, py - 11f)
                         close()
                     }
                     val rightEar = Path().apply {
-                        moveTo(px + 2f, py - 12f)
-                        lineTo(px + 7f, py - 25f)
-                        lineTo(px + 12f, py - 12f)
+                        moveTo(px + 2f, py - 11f)
+                        lineTo(px + 7f, py - 24f)
+                        lineTo(px + 12f, py - 11f)
                         close()
                     }
-                    canvas.drawPath(leftEar, accentPaint)
-                    canvas.drawPath(leftEar, strokePaint)
-                    canvas.drawPath(rightEar, accentPaint)
-                    canvas.drawPath(rightEar, strokePaint)
-                    canvas.drawRoundRect(RectF(px - 14.5f, py - 13f, px + 14.5f, py + 8f), 9f, 9f, accentPaint)
-                    canvas.drawRoundRect(RectF(px - 14.5f, py - 13f, px + 14.5f, py + 8f), 9f, 9f, strokePaint)
+                    canvas.drawPath(leftEar, surfacePaint)
+                    canvas.drawPath(rightEar, surfacePaint)
+                    canvas.drawPath(leftEar, contourPaint)
+                    canvas.drawPath(rightEar, contourPaint)
+
+                    surfacePaint.shader = grad
+                    canvas.drawRoundRect(RectF(px - 14f, py - 13f, px + 14f, py + 8f), 8f, 8f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawRoundRect(RectF(px - 14f, py - 13f, px + 14f, py + 8f), 8f, 8f, contourPaint)
                 }
                 "owl" -> {
-                    canvas.drawCircle(px, py - 2f, 14.5f, accentPaint)
-                    canvas.drawCircle(px, py - 2f, 14.5f, strokePaint)
-                    highlightPaint.alpha = 220
-                    canvas.drawCircle(px - 5.2f, py - 4f, 3.6f, highlightPaint)
-                    canvas.drawCircle(px + 5.2f, py - 4f, 3.6f, highlightPaint)
-                    highlightPaint.alpha = 255
-                    canvas.drawCircle(px - 5.2f, py - 4f, 1.8f, detailPaint)
-                    canvas.drawCircle(px + 5.2f, py - 4f, 1.8f, detailPaint)
+                    surfacePaint.shader = grad
+                    canvas.drawCircle(px, py - 2f, 14f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawCircle(px, py - 2f, 14f, contourPaint)
+
+                    highlightPaint.color = Color.parseColor("#F8FAFC")
+                    canvas.drawCircle(px - 5.2f, py - 4f, 4.2f, highlightPaint)
+                    canvas.drawCircle(px + 5.2f, py - 4f, 4.2f, highlightPaint)
+                    surfacePaint.color = Color.parseColor("#0F172A")
+                    canvas.drawCircle(px - 5.2f, py - 4f, 2.2f, surfacePaint)
+                    canvas.drawCircle(px + 5.2f, py - 4f, 2.2f, surfacePaint)
+
+                    highlightPaint.color = Color.parseColor("#F59E0B")
+                    val beak = Path().apply {
+                        moveTo(px - 2.5f, py + 0.5f)
+                        lineTo(px + 2.5f, py + 0.5f)
+                        lineTo(px, py + 4.5f)
+                        close()
+                    }
+                    canvas.drawPath(beak, highlightPaint)
                     return
                 }
                 "gecko" -> {
-                    canvas.drawRoundRect(RectF(px - 16f, py - 8f, px + 16f, py + 8f), 8f, 8f, accentPaint)
-                    canvas.drawRoundRect(RectF(px - 16f, py - 8f, px + 16f, py + 8f), 8f, 8f, strokePaint)
-                    val tailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.STROKE
-                        strokeWidth = 3.2f
-                        color = lightCol
-                    }
-                    canvas.drawLine(px + 15f, py + 2f, px + 24f, py - 6f, tailPaint)
+                    rimPaint.color = light
+                    rimPaint.strokeWidth = 3.2f
+                    canvas.drawLine(px + 12f, py + 3f, px + 23f, py - 7f, rimPaint)
+                    rimPaint.strokeWidth = 1.5f
+
+                    surfacePaint.shader = grad
+                    canvas.drawRoundRect(RectF(px - 16f, py - 9f, px + 15f, py + 8f), 7f, 7f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawRoundRect(RectF(px - 16f, py - 9f, px + 15f, py + 8f), 7f, 7f, contourPaint)
                 }
                 "panda" -> {
-                    canvas.drawCircle(px - 10f, py - 13f, 5.2f, detailPaint)
-                    canvas.drawCircle(px + 10f, py - 13f, 5.2f, detailPaint)
-                    canvas.drawRoundRect(RectF(px - 14.5f, py - 13f, px + 14.5f, py + 8f), 9f, 9f, accentPaint)
-                    canvas.drawRoundRect(RectF(px - 14.5f, py - 13f, px + 14.5f, py + 8f), 9f, 9f, strokePaint)
+                    surfacePaint.color = Color.parseColor("#0F172A")
+                    canvas.drawCircle(px - 10f, py - 13f, 5.2f, surfacePaint)
+                    canvas.drawCircle(px + 10f, py - 13f, 5.2f, surfacePaint)
+
+                    surfacePaint.shader = grad
+                    canvas.drawRoundRect(RectF(px - 14f, py - 13f, px + 14f, py + 8f), 9f, 9f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawRoundRect(RectF(px - 14f, py - 13f, px + 14f, py + 8f), 9f, 9f, contourPaint)
+
+                    surfacePaint.color = Color.parseColor("#0F172A")
+                    canvas.drawOval(RectF(px - 9f, py - 8f, px - 2.5f, py - 2f), surfacePaint)
+                    canvas.drawOval(RectF(px + 2.5f, py - 8f, px + 9f, py - 2f), surfacePaint)
+                    return
                 }
                 "lynx" -> {
-                    canvas.drawRoundRect(RectF(px - 14.5f, py - 14f, px + 14.5f, py + 8f), 8f, 8f, accentPaint)
-                    canvas.drawRoundRect(RectF(px - 14.5f, py - 14f, px + 14.5f, py + 8f), 8f, 8f, strokePaint)
-                    canvas.drawLine(px - 9f, py - 14f, px - 11f, py - 22f, strokePaint)
-                    canvas.drawLine(px + 9f, py - 14f, px + 11f, py - 22f, strokePaint)
+                    surfacePaint.shader = grad
+                    canvas.drawRoundRect(RectF(px - 14f, py - 14f, px + 14f, py + 8f), 8f, 8f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawRoundRect(RectF(px - 14f, py - 14f, px + 14f, py + 8f), 8f, 8f, contourPaint)
+                    canvas.drawLine(px - 9f, py - 14f, px - 9f, py - 22f, contourPaint)
+                    canvas.drawLine(px + 9f, py - 14f, px + 9f, py - 22f, contourPaint)
                 }
-                else -> { // "bot"
-                    canvas.drawRoundRect(RectF(px - 14.5f, py - 14f, px + 14.5f, py + 8f), 8f, 8f, accentPaint)
-                    canvas.drawRoundRect(RectF(px - 14.5f, py - 14f, px + 14.5f, py + 8f), 8f, 8f, strokePaint)
-                    highlightPaint.alpha = 90
-                    canvas.drawRoundRect(RectF(px - 10f, py - 11f, px + 10f, py - 7f), 3f, 3f, highlightPaint)
-                    highlightPaint.alpha = 255
+                else -> {
+                    rimPaint.color = light
+                    canvas.drawLine(px, py - 14f, px, py - 22f, rimPaint)
+                    highlightPaint.color = light
+                    canvas.drawCircle(px, py - 23f, 3.0f, highlightPaint)
+
+                    surfacePaint.shader = grad
+                    canvas.drawRoundRect(RectF(px - 14f, py - 14f, px + 14f, py + 8f), 8f, 8f, surfacePaint)
+                    surfacePaint.shader = null
+                    canvas.drawRoundRect(RectF(px - 14f, py - 14f, px + 14f, py + 8f), 8f, 8f, contourPaint)
                 }
             }
 
-            accentPaint.shader = null
-            canvas.drawCircle(px - 5f, py - 5f, 2.2f, detailPaint)
-            canvas.drawCircle(px + 5f, py - 5f, 2.2f, detailPaint)
-            highlightPaint.alpha = 210
-            canvas.drawCircle(px - 5.7f, py - 5.7f, 0.9f, highlightPaint)
-            canvas.drawCircle(px + 4.3f, py - 5.7f, 0.9f, highlightPaint)
-            highlightPaint.alpha = 255
+            surfacePaint.color = Color.parseColor("#0F172A")
+            canvas.drawCircle(px - 5.5f, py - 5f, 2.2f, surfacePaint)
+            canvas.drawCircle(px + 5.5f, py - 5f, 2.2f, surfacePaint)
+            highlightPaint.color = Color.WHITE
+            canvas.drawCircle(px - 6.2f, py - 5.8f, 0.9f, highlightPaint)
+            canvas.drawCircle(px + 4.8f, py - 5.8f, 0.9f, highlightPaint)
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -986,37 +1181,55 @@ class MainActivity : AppCompatActivity() {
             if (w <= 20f || h <= 20f) return
 
             val bobOffset = if (activeState) {
-                (kotlin.math.sin(breathPhase * Math.PI * 2.0) * 3.2).toFloat()
+                (kotlin.math.sin(breathPhase * Math.PI * 2.0) * 3.5).toFloat()
             } else {
                 0f
             }
-
-            val isBlinking = activeState && (breathPhase in 0.46f..0.49f || breathPhase in 0.92f..0.94f)
 
             val sceneHop = if (activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f
             val lampHop = if (activeHopTarget == HopTarget.LAMP || activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f
             val charHop = if (activeHopTarget == HopTarget.CHARACTER || activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f
             val petHop = if (activeHopTarget == HopTarget.PET || activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f
 
-            // Suelo realista con profundidad
-            val floorTop = h * 0.68f - sceneHop
-            canvas.drawRoundRect(RectF(6f, floorTop, w - 6f, h - 6f - sceneHop), 22f, 22f, floorPaint)
-            canvas.drawLine(20f, floorTop + 14f, w - 20f, floorTop + 14f, floorGridPaint)
+            roomWallPaint.shader = LinearGradient(
+                0f, 0f, w, h * 0.72f,
+                intArrayOf(
+                    Color.parseColor("#1A2130"),
+                    Color.parseColor("#121722"),
+                    Color.parseColor("#0D1018")
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRoundRect(RectF(2f, 2f, w - 2f, h - 2f), 22f, 22f, roomWallPaint)
+            roomWallPaint.shader = null
 
-            // Elemento de lobby equipado a la izquierda
+            val floorTop = h * 0.68f - sceneHop
+            val floorRect = RectF(6f, floorTop, w - 6f, h - 6f - sceneHop)
+            floorPaint.shader = LinearGradient(
+                0f, floorTop, 0f, h - sceneHop,
+                intArrayOf(
+                    Color.parseColor("#171D2A"),
+                    Color.parseColor("#0E121B")
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRoundRect(floorRect, 20f, 20f, floorPaint)
+            floorPaint.shader = null
+            canvas.drawLine(20f, floorTop + 12f, w - 20f, floorTop + 12f, floorPlankPaint)
+
             val lx = w * 0.16f
             val baseY = floorTop + 6f
-            lampHitRect.set(lx - 26f, baseY - 72f - lampHop, lx + 26f, baseY + 14f)
+            lampHitRect.set(lx - 28f, baseY - 72f - lampHop, lx + 28f, baseY + 14f)
             visuals.lobbyColor?.let { lobbyCol ->
                 drawLobbyObject(canvas, lx, baseY, lobbyCol, visuals.lobbyShape)
             }
 
-            // Personaje realista centrado con sombra y volumen
             val cx = w * 0.5f
-            val footY = floorTop + 8f
-            canvas.drawOval(RectF(cx - 36f, footY - 6f, cx + 36f, footY + 8f), contactShadowPaint)
+            val footY = floorTop + 7f
+            drawContactShadow(canvas, cx, footY + 4f, 32f, 8f, 155)
 
-            // Torso / ropa equipada
             val torsoTop = footY - 54f + bobOffset - charHop
             val torsoBottom = footY - 16f + bobOffset - charHop
             val ropaCol = visuals.ropaColor ?: if (activeState) {
@@ -1024,42 +1237,16 @@ class MainActivity : AppCompatActivity() {
             } else {
                 Color.parseColor("#64748B")
             }
-            drawCharacterClothing(canvas, cx, torsoTop, torsoBottom, ropaCol, visuals.ropaShape)
+            drawCharacterBodyAndClothing(canvas, cx, torsoTop, torsoBottom, ropaCol, visuals.ropaShape)
 
-            // Cabeza con degradado esférico y sombra bajo la barbilla
             val headCy = torsoTop - 20f
-            val headR = 18.5f
-            bodyPaint.shader = RadialGradient(
-                cx - 5f, headCy - 6f, headR * 1.25f,
-                Color.parseColor("#FFFFFF"), Color.parseColor("#CBD5E1"),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(cx, headCy, headR, bodyPaint)
-            bodyPaint.shader = null
-            canvas.drawCircle(cx, headCy, headR, strokePaint)
-            characterHitRect.set(cx - 30f, headCy - headR - 12f, cx + 30f, footY + 12f)
+            val headR = 18f
+            characterHitRect.set(cx - 32f, headCy - headR - 14f, cx + 32f, footY + 14f)
+            drawHeadAndAccessory(canvas, cx, headCy, headR, visuals.accesorioColor, visuals.accesorioShape)
 
-            // Accesorio equipado o rostro realista con parpadeo y reflejo ocular
-            visuals.accesorioColor?.let { accCol ->
-                drawHeadAccessory(canvas, cx, headCy, headR, accCol, visuals.accesorioShape)
-            } ?: run {
-                if (isBlinking) {
-                    canvas.drawLine(cx - 9f, headCy - 2f, cx - 4f, headCy - 2f, strokePaint)
-                    canvas.drawLine(cx + 4f, headCy - 2f, cx + 9f, headCy - 2f, strokePaint)
-                } else {
-                    canvas.drawCircle(cx - 6.5f, headCy - 2f, 2.6f, detailPaint)
-                    canvas.drawCircle(cx + 6.5f, headCy - 2f, 2.6f, detailPaint)
-                    highlightPaint.alpha = 220
-                    canvas.drawCircle(cx - 7.3f, headCy - 2.8f, 1.0f, highlightPaint)
-                    canvas.drawCircle(cx + 5.7f, headCy - 2.8f, 1.0f, highlightPaint)
-                    highlightPaint.alpha = 255
-                }
-            }
-
-            // Mascota equipada a la derecha
             val px = w * 0.78f
             val py = footY - 12f + (bobOffset * 0.7f) - petHop
-            petHitRect.set(px - 26f, py - 26f, px + 26f, footY + 14f)
+            petHitRect.set(px - 28f, py - 28f, px + 28f, footY + 14f)
             visuals.mascotaColor?.let { petCol ->
                 drawPet(canvas, px, py, footY, petCol, visuals.mascotaShape)
             }
@@ -1927,7 +2114,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Mini lobby debajo del radar
         val lobbyCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = makeGradientCardDrawable(
@@ -2106,7 +2292,6 @@ class MainActivity : AppCompatActivity() {
         headerRow.addView(tvPanelTitle)
         headerRow.addView(btnBackToStatus)
 
-        // Bloque 1: ESTADO Y PERMISOS
         tvPanelStateLabel = TextView(this).apply {
             textSize = 16f
             setTypeface(typeface, Typeface.BOLD)
@@ -2172,7 +2357,6 @@ class MainActivity : AppCompatActivity() {
             layoutParams = gap(20)
         }
 
-        // Bloque 2: PARÁMETROS DE DETECCIÓN
         fun makeSliderHeaderRow(labelView: TextView, pillView: TextView, topPadPx: Int): LinearLayout {
             return LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -2270,7 +2454,6 @@ class MainActivity : AppCompatActivity() {
             layoutParams = gap(20)
         }
 
-        // Bloque 3: ACTIVIDAD Y ESTADÍSTICAS
         val statsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = makeCardDrawable(colorInset, colorBorder, 20f, 1)
