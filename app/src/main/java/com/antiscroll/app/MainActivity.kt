@@ -1607,15 +1607,47 @@ class MainActivity : AppCompatActivity() {
         container.addView(tvNameLabel)
         container.addView(nameRow)
 
+        val scrollHintRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(2, 0, 2, 8)
+        }
+
+        val tvCatalogCaption = TextView(this).apply {
+            text = "CATÁLOGO (${lobbyCatalog.size})"
+            textSize = 10f
+            letterSpacing = 0.1f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextSecondary)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val tvScrollHint = TextView(this).apply {
+            text = "↓ Desliza para ver más"
+            textSize = 10f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorAccentCyan)
+        }
+
+        scrollHintRow.addView(tvCatalogCaption)
+        scrollHintRow.addView(tvScrollHint)
+        container.addView(scrollHintRow)
+
         var dialogRef: AlertDialog? = null
 
         val itemsScrollView = ScrollView(this).apply {
-            val maxListHeightPx = (resources.displayMetrics.density * 310f).toInt()
+            // Altura ajustada para que el último ítem visible asome ligeramente hacia abajo
+            val maxListHeightPx = (resources.displayMetrics.density * 292f).toInt()
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 maxListHeightPx
             )
             isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false
+            overScrollMode = View.OVER_SCROLL_ALWAYS
+            setOnScrollChangeListener { _, _, scrollY, _, _ ->
+                tvScrollHint.alpha = if (scrollY > 12) 0.25f else 1.0f
+            }
         }
 
         val listContainer = LinearLayout(this).apply {
@@ -1753,6 +1785,7 @@ class MainActivity : AppCompatActivity() {
         if (scrollOffsetY > 0) {
             itemsScrollView.post {
                 itemsScrollView.scrollTo(0, scrollOffsetY)
+                tvScrollHint.alpha = 0.25f
             }
         }
     }
