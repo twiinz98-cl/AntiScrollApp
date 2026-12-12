@@ -17,7 +17,10 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Bundle
@@ -149,37 +152,32 @@ class MainActivity : AppCompatActivity() {
         val lobbyShape: String = "lamp"
     )
 
-    // 25 ítems únicos distribuidos en 5 páginas (1/5 a 5/5)
+    // 25 ítems únicos disponibles con scroll vertical
     private val lobbyCatalog: List<LobbyItem> = listOf(
-        // Página 1/5
         LobbyItem("hoodie_lime", "Ropa", "Polerón Lima", 30, "#CCFF00", "hoodie"),
         LobbyItem("visor_cyan", "Accesorio", "Visor Cian", 45, "#38BDF8", "visor"),
         LobbyItem("pet_bot", "Mascota", "Compañero Chip", 70, "#FBBF24", "bot"),
         LobbyItem("lamp_zen", "Lobby", "Lámpara Ámbar", 95, "#F59E0B", "lamp"),
         LobbyItem("windbreaker_mint", "Ropa", "Cortavientos Menta", 110, "#34D399", "jacket"),
 
-        // Página 2/5
         LobbyItem("mask_prism", "Accesorio", "Antifaz Prismático", 125, "#A78BFA", "mask"),
         LobbyItem("fox_spark", "Mascota", "Zorro Chispa", 140, "#FB923C", "fox"),
         LobbyItem("bonsai_calm", "Lobby", "Bonsái Tranquilo", 155, "#4ADE80", "bonsai"),
         LobbyItem("cardigan_cobalt", "Ropa", "Cardigan Cobalto", 170, "#60A5FA", "cardigan"),
         LobbyItem("headset_sonic", "Accesorio", "Auricular Sónico", 185, "#22D3EE", "headset"),
 
-        // Página 3/5
         LobbyItem("owl_pixel", "Mascota", "Búho Píxel", 200, "#FACC15", "owl"),
         LobbyItem("shelf_oak", "Lobby", "Estante Roble", 215, "#D97706", "shelf"),
         LobbyItem("parka_ember", "Ropa", "Parka Brasas", 230, "#F87171", "parka"),
         LobbyItem("monocle_quartz", "Accesorio", "Monóculo Cuarzo", 245, "#E879F9", "monocle"),
         LobbyItem("gecko_drift", "Mascota", "Gecko Deriva", 260, "#2DD4BF", "gecko"),
 
-        // Página 4/5
         LobbyItem("rug_dune", "Lobby", "Tapete Duna", 275, "#EAB308", "rug"),
         LobbyItem("poncho_aurora", "Ropa", "Poncho Aurora", 290, "#C084FC", "poncho"),
         LobbyItem("band_orbit", "Accesorio", "Cintillo Órbita", 305, "#38BDF8", "band"),
         LobbyItem("panda_mochi", "Mascota", "Panda Mochi", 320, "#F8FAFC", "panda"),
         LobbyItem("clock_solstice", "Lobby", "Reloj Solsticio", 335, "#FBBF24", "clock"),
 
-        // Página 5/5
         LobbyItem("trench_slate", "Ropa", "Gabardina Pizarra", 350, "#94A3B8", "trench"),
         LobbyItem("collar_pulse", "Accesorio", "Collar Pulso", 365, "#F472B6", "collar"),
         LobbyItem("lynx_zeta", "Mascota", "Lince Zeta", 380, "#A3E635", "lynx"),
@@ -486,7 +484,6 @@ class MainActivity : AppCompatActivity() {
     private class MiniLobbyView(context: Context) : View(context) {
 
         private enum class HopTarget {
-            LAMP,
             CHARACTER,
             PET,
             SCENE
@@ -529,12 +526,11 @@ class MainActivity : AppCompatActivity() {
         private var hopLiftPx = 0f
         private var activeHopTarget: HopTarget = HopTarget.SCENE
 
-        private var lampHitRect = RectF()
         private var characterHitRect = RectF()
         private var petHitRect = RectF()
 
-        private var toneGenerator: ToneGenerator? = try {
-            ToneGenerator(AudioManager.STREAM_MUSIC, 65)
+        private var fallbackToneGenerator: ToneGenerator? = try {
+            ToneGenerator(AudioManager.STREAM_MUSIC, 75)
         } catch (_: Exception) {
             null
         }
@@ -568,24 +564,83 @@ class MainActivity : AppCompatActivity() {
             return Color.argb(a, r, g, b)
         }
 
-        private fun playPixelKeySound(target: HopTarget) {
-            val toneType = when (target) {
-                HopTarget.LAMP -> ToneGenerator.TONE_PROP_BEEP2
-                HopTarget.CHARACTER -> ToneGenerator.TONE_PROP_BEEP
-                HopTarget.PET -> ToneGenerator.TONE_PROP_ACK
-                HopTarget.SCENE -> ToneGenerator.TONE_PROP_PROMPT
+        private fun playGamerPixelJumpSound(target: HopTarget) {
+            val sampleRate = 22_050
+            val durationMs = 95
+            val sampleCount = (sampleRate * durationMs) / 1_000
+            val startFreq = when (target) {
+                HopTarget.CHARACTER -> 740.0
+                HopTarget.PET -> 920.0
+                HopTarget.SCENE -> 820.0
             }
-            try {
-                toneGenerator?.startTone(toneType, 55)
-            } catch (_: Exception) {
+            val endFreq = when (target) {
+                HopTarget.CHARACTER -> 1_680.0
+                HopTarget.PET -> 2_120.0
+                HopTarget.SCENE -> 1_860.0
             }
+
+            Thread {
+                var track: AudioTrack? = null
+                try {
+                    val minBuf = AudioTrack.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    )
+                    val bufferSize = maxOf(minBuf, sampleCount * 2)
+                    track = AudioTrack.Builder()
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_GAME)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                        )
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build()
+                        )
+                        .setBufferSizeInBytes(bufferSize)
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .build()
+
+                    val pcm = ShortArray(sampleCount)
+                    var phaseAcc = 0.0
+                    for (i in 0 until sampleCount) {
+                        val progress = i.toDouble() / sampleCount.toDouble()
+                        val freq = startFreq + (endFreq - startFreq) * progress
+                        phaseAcc += (2.0 * Math.PI * freq) / sampleRate
+                        val squareWave = if (Math.sin(phaseAcc) >= 0.0) 1.0 else -1.0
+                        val envelope = 1.0 - progress * 0.72
+                        pcm[i] = (squareWave * envelope * Short.MAX_VALUE * 0.34).toInt()
+                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                            .toShort()
+                    }
+                    track.write(pcm, 0, pcm.size)
+                    track.play()
+                    Thread.sleep(durationMs.toLong() + 15L)
+                } catch (_: Exception) {
+                    try {
+                        fallbackToneGenerator?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 60)
+                    } catch (_: Exception) {
+                    }
+                } finally {
+                    try {
+                        track?.stop()
+                        track?.release()
+                    } catch (_: Exception) {
+                    }
+                }
+            }.start()
         }
 
         private fun triggerHop(target: HopTarget) {
             activeHopTarget = target
             hopAnimator.cancel()
             hopAnimator.start()
-            playPixelKeySound(target)
+            playGamerPixelJumpSound(target)
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -593,7 +648,6 @@ class MainActivity : AppCompatActivity() {
                 val x = event.x
                 val y = event.y
                 val target = when {
-                    visuals.lobbyColor != null && lampHitRect.contains(x, y) -> HopTarget.LAMP
                     visuals.mascotaColor != null && petHitRect.contains(x, y) -> HopTarget.PET
                     characterHitRect.contains(x, y) -> HopTarget.CHARACTER
                     else -> HopTarget.SCENE
@@ -635,10 +689,10 @@ class MainActivity : AppCompatActivity() {
             breathAnimator.cancel()
             hopAnimator.cancel()
             try {
-                toneGenerator?.release()
+                fallbackToneGenerator?.release()
             } catch (_: Exception) {
             }
-            toneGenerator = null
+            fallbackToneGenerator = null
         }
 
         private fun drawContactShadow(
@@ -659,6 +713,7 @@ class MainActivity : AppCompatActivity() {
             ambientShadowPaint.shader = null
         }
 
+        // Los accesorios/objetos del lobby nunca saltan
         private fun drawLobbyObject(
             canvas: Canvas,
             lx: Float,
@@ -666,7 +721,7 @@ class MainActivity : AppCompatActivity() {
             color: Int,
             shape: String
         ) {
-            val top = baseY - (if (activeHopTarget == HopTarget.LAMP || activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f)
+            val top = baseY
             val dark = shadeColor(color, 0.52f)
             val mid = shadeColor(color, 0.88f)
             val light = shadeColor(color, 1.25f)
@@ -1186,8 +1241,7 @@ class MainActivity : AppCompatActivity() {
                 0f
             }
 
-            val sceneHop = if (activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f
-            val lampHop = if (activeHopTarget == HopTarget.LAMP || activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f
+            // Solo el personaje y la mascota saltan; el piso y los accesorios del lobby quedan fijos
             val charHop = if (activeHopTarget == HopTarget.CHARACTER || activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f
             val petHop = if (activeHopTarget == HopTarget.PET || activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f
 
@@ -1204,10 +1258,10 @@ class MainActivity : AppCompatActivity() {
             canvas.drawRoundRect(RectF(2f, 2f, w - 2f, h - 2f), 22f, 22f, roomWallPaint)
             roomWallPaint.shader = null
 
-            val floorTop = h * 0.68f - sceneHop
-            val floorRect = RectF(6f, floorTop, w - 6f, h - 6f - sceneHop)
+            val floorTop = h * 0.68f
+            val floorRect = RectF(6f, floorTop, w - 6f, h - 6f)
             floorPaint.shader = LinearGradient(
-                0f, floorTop, 0f, h - sceneHop,
+                0f, floorTop, 0f, h,
                 intArrayOf(
                     Color.parseColor("#171D2A"),
                     Color.parseColor("#0E121B")
@@ -1221,7 +1275,6 @@ class MainActivity : AppCompatActivity() {
 
             val lx = w * 0.16f
             val baseY = floorTop + 6f
-            lampHitRect.set(lx - 28f, baseY - 72f - lampHop, lx + 28f, baseY + 14f)
             visuals.lobbyColor?.let { lobbyCol ->
                 drawLobbyObject(canvas, lx, baseY, lobbyCol, visuals.lobbyShape)
             }
@@ -1474,11 +1527,7 @@ class MainActivity : AppCompatActivity() {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(colorAccentLime)
     }
 
-    private fun showLobbyStudioDialog(pageIndex: Int = 0) {
-        val pageSize = 5
-        val totalPages = ((lobbyCatalog.size + pageSize - 1) / pageSize).coerceAtLeast(1)
-        val safePage = pageIndex.coerceIn(0, totalPages - 1)
-
+    private fun showLobbyStudioDialog(scrollOffsetY: Int = 0) {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(colorDialogBg)
@@ -1560,6 +1609,19 @@ class MainActivity : AppCompatActivity() {
 
         var dialogRef: AlertDialog? = null
 
+        val itemsScrollView = ScrollView(this).apply {
+            val maxListHeightPx = (resources.displayMetrics.density * 310f).toInt()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                maxListHeightPx
+            )
+            isVerticalScrollBarEnabled = true
+        }
+
+        val listContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
         fun refreshStudioHeader() {
             tvPointsAvailable.text = "Puntos disponibles: ${getUsablePoints()} pts"
             refreshUi()
@@ -1572,15 +1634,7 @@ class MainActivity : AppCompatActivity() {
             refreshStudioHeader()
         }
 
-        val listContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        val startIdx = safePage * pageSize
-        val endIdx = (startIdx + pageSize).coerceAtMost(lobbyCatalog.size)
-        val pageItems = lobbyCatalog.subList(startIdx, endIdx)
-
-        pageItems.forEach { item ->
+        lobbyCatalog.forEach { item ->
             val unlocked = isItemUnlocked(item.id)
             val equipped = isItemEquipped(item.id)
             val itemAccent = Color.parseColor(item.accentHex)
@@ -1649,6 +1703,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             actionBtn.setOnClickListener {
+                val currentScrollY = itemsScrollView.scrollY
                 val prefs = getPrefs()
                 if (!isItemUnlocked(item.id)) {
                     val pts = getUsablePoints()
@@ -1672,7 +1727,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 refreshStudioHeader()
                 dialogRef?.dismiss()
-                showLobbyStudioDialog(safePage)
+                showLobbyStudioDialog(currentScrollY)
             }
 
             rowCard.addView(infoCol)
@@ -1680,77 +1735,8 @@ class MainActivity : AppCompatActivity() {
             listContainer.addView(rowCard)
         }
 
-        container.addView(listContainer)
-
-        val navRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = 6
-            }
-        }
-
-        val btnPrev = Button(this).apply {
-            text = "Anterior"
-            textSize = 12f
-            isAllCaps = false
-            setTypeface(typeface, Typeface.BOLD)
-            isEnabled = safePage > 0
-            alpha = if (safePage > 0) 1.0f else 0.45f
-            setTextColor(colorTextPrimary)
-            background = makeCardDrawable(colorInset, colorBorderStrong, 14f, 1)
-            setPadding(16, 10, 16, 10)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = 8
-            }
-            setOnClickListener {
-                dialogRef?.dismiss()
-                showLobbyStudioDialog(safePage - 1)
-            }
-        }
-
-        val tvPageInfo = TextView(this).apply {
-            text = "${safePage + 1}/$totalPages"
-            textSize = 11f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(colorTextSecondary)
-            gravity = Gravity.CENTER
-            setPadding(8, 0, 8, 0)
-        }
-
-        val btnNext = Button(this).apply {
-            text = "Siguiente"
-            textSize = 12f
-            isAllCaps = false
-            setTypeface(typeface, Typeface.BOLD)
-            val hasNext = safePage < totalPages - 1
-            isEnabled = hasNext
-            alpha = if (hasNext) 1.0f else 0.45f
-            setTextColor(if (hasNext) colorBg else colorTextMuted)
-            background = makeCardDrawable(
-                if (hasNext) colorAccentLime else colorInset,
-                if (hasNext) colorAccentLime else colorBorder,
-                14f,
-                1
-            )
-            setPadding(16, 10, 16, 10)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = 8
-            }
-            setOnClickListener {
-                val nextPage = if (safePage < totalPages - 1) safePage + 1 else 0
-                dialogRef?.dismiss()
-                showLobbyStudioDialog(nextPage)
-            }
-        }
-
-        navRow.addView(btnPrev)
-        navRow.addView(tvPageInfo)
-        navRow.addView(btnNext)
-        container.addView(navRow)
+        itemsScrollView.addView(listContainer)
+        container.addView(itemsScrollView)
 
         val dialog = AlertDialog.Builder(this)
             .setView(container)
@@ -1763,6 +1749,12 @@ class MainActivity : AppCompatActivity() {
             makeCardDrawable(colorDialogBg, colorBorderStrong, 28f, 2)
         )
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(colorAccentLime)
+
+        if (scrollOffsetY > 0) {
+            itemsScrollView.post {
+                itemsScrollView.scrollTo(0, scrollOffsetY)
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
