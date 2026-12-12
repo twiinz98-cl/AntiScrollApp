@@ -14,12 +14,15 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputFilter
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.view.animation.LinearInterpolator
@@ -131,12 +134,43 @@ class MainActivity : AppCompatActivity() {
         val accentHex: String
     )
 
-    private val lobbyCatalog = listOf(
-        LobbyItem("hoodie_lime", "Ropa", "Polerón Lima", 30, "#CCFF00"),
-        LobbyItem("visor_cyan", "Accesorio", "Visor Cian", 45, "#38BDF8"),
-        LobbyItem("pet_bot", "Mascota", "Compañero Chip", 70, "#FBBF24"),
-        LobbyItem("lamp_zen", "Lobby", "Lámpara Ámbar", 95, "#F59E0B")
-    )
+    private val lobbyCatalog: List<LobbyItem> = buildLobbyCatalog()
+
+    private fun buildLobbyCatalog(): List<LobbyItem> {
+        val baseItems = mutableListOf(
+            LobbyItem("hoodie_lime", "Ropa", "Polerón Lima", 30, "#CCFF00"),
+            LobbyItem("visor_cyan", "Accesorio", "Visor Cian", 45, "#38BDF8"),
+            LobbyItem("pet_bot", "Mascota", "Compañero Chip", 70, "#FBBF24"),
+            LobbyItem("lamp_zen", "Lobby", "Lámpara Ámbar", 95, "#F59E0B")
+        )
+
+        val categories = listOf(
+            "Ropa" to listOf("Chaqueta", "Polera", "Abrigo", "Chaleco", "Sudadera"),
+            "Accesorio" to listOf("Gorra", "Lentes", "Bufanda", "Cinturón", "Brazalete"),
+            "Mascota" to listOf("Mini", "Bicho", "Cría", "Tótem", "Compa"),
+            "Lobby" to listOf("Alfombra", "Cuadro", "Maceta", "Repisa", "Foco")
+        )
+        val palettes = listOf("#CCFF00", "#38BDF8", "#FBBF24", "#F59E0B")
+
+        var index = 1
+        while (baseItems.size < 210) {
+            val catPair = categories[(index - 1) % categories.size]
+            val prefix = catPair.second[(index - 1) % catPair.second.size]
+            val hex = palettes[(index - 1) % palettes.size]
+            val cost = 25 + ((index - 1) * 10)
+            baseItems.add(
+                LobbyItem(
+                    id = "item_${catPair.first.lowercase(Locale.getDefault())}_$index",
+                    category = catPair.first,
+                    name = "$prefix #$index",
+                    cost = cost,
+                    accentHex = hex
+                )
+            )
+            index++
+        }
+        return baseItems
+    }
 
     private fun getPrefs(): SharedPreferences =
         getSharedPreferences(prefsName, Context.MODE_PRIVATE)
@@ -418,6 +452,13 @@ class MainActivity : AppCompatActivity() {
 
     private class MiniLobbyView(context: Context) : View(context) {
 
+        private enum class HopTarget {
+            LAMP,
+            CHARACTER,
+            PET,
+            SCENE
+        }
+
         private val floorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = Color.parseColor("#10141D")
@@ -447,7 +488,20 @@ class MainActivity : AppCompatActivity() {
         private var equippedIds: Set<String> = emptySet()
         private var breathPhase = 0f
 
-        private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+        private var hopLiftPx = 0f
+        private var activeHopTarget: HopTarget = HopTarget.SCENE
+
+        private var lampHitRect = RectF()
+        private var characterHitRect = RectF()
+        private var petHitRect = RectF()
+
+        private var toneGenerator: ToneGenerator? = try {
+            ToneGenerator(AudioManager.STREAM_MUSIC, 65)
+        } catch (_: Exception) {
+            null
+        }
+
+        private val breathAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 2_200L
             repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
@@ -457,33 +511,88 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        private val hopAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 210L
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                val arc = kotlin.math.sin(t * Math.PI).toFloat()
+                hopLiftPx = arc * 22f
+                invalidate()
+            }
+        }
+
+        private fun playPixelKeySound(target: HopTarget) {
+            val toneType = when (target) {
+                HopTarget.LAMP -> ToneGenerator.TONE_PROP_BEEP2
+                HopTarget.CHARACTER -> ToneGenerator.TONE_PROP_BEEP
+                HopTarget.PET -> ToneGenerator.TONE_PROP_ACK
+                HopTarget.SCENE -> ToneGenerator.TONE_PROP_PROMPT
+            }
+            try {
+                toneGenerator?.startTone(toneType, 55)
+            } catch (_: Exception) {
+            }
+        }
+
+        private fun triggerHop(target: HopTarget) {
+            activeHopTarget = target
+            hopAnimator.cancel()
+            hopAnimator.start()
+            playPixelKeySound(target)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.action == MotionEvent.ACTION_DOWN) {
+                val x = event.x
+                val y = event.y
+                val target = when {
+                    lampHitRect.contains(x, y) -> HopTarget.LAMP
+                    petHitRect.contains(x, y) -> HopTarget.PET
+                    characterHitRect.contains(x, y) -> HopTarget.CHARACTER
+                    else -> HopTarget.SCENE
+                }
+                triggerHop(target)
+                return true
+            }
+            return super.onTouchEvent(event)
+        }
+
         fun updateLobbyState(isActive: Boolean, equipped: Set<String>) {
             activeState = isActive
             equippedIds = equipped
-            if (isActive && !animator.isStarted) {
-                animator.start()
-            } else if (isActive && animator.isPaused) {
-                animator.resume()
-            } else if (!isActive && animator.isRunning) {
-                animator.pause()
+            if (isActive && !breathAnimator.isStarted) {
+                breathAnimator.start()
+            } else if (isActive && breathAnimator.isPaused) {
+                breathAnimator.resume()
+            } else if (!isActive && breathAnimator.isRunning) {
+                breathAnimator.pause()
             }
             invalidate()
         }
 
         fun pauseAnimation() {
-            if (animator.isRunning) animator.pause()
+            if (breathAnimator.isRunning) breathAnimator.pause()
+            hopAnimator.cancel()
+            hopLiftPx = 0f
         }
 
         fun resumeIfActive() {
-            if (activeState && animator.isPaused) {
-                animator.resume()
-            } else if (activeState && !animator.isStarted) {
-                animator.start()
+            if (activeState && breathAnimator.isPaused) {
+                breathAnimator.resume()
+            } else if (activeState && !breathAnimator.isStarted) {
+                breathAnimator.start()
             }
         }
 
         fun releaseAnimation() {
-            animator.cancel()
+            breathAnimator.cancel()
+            hopAnimator.cancel()
+            try {
+                toneGenerator?.release()
+            } catch (_: Exception) {
+            }
+            toneGenerator = null
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -498,21 +607,28 @@ class MainActivity : AppCompatActivity() {
                 0f
             }
 
+            val sceneHop = if (activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f
+            val lampHop = if (activeHopTarget == HopTarget.LAMP || activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f
+            val charHop = if (activeHopTarget == HopTarget.CHARACTER || activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f
+            val petHop = if (activeHopTarget == HopTarget.PET || activeHopTarget == HopTarget.SCENE) hopLiftPx else 0f
+
             // Suelo y ambiente del mini lobby
-            val floorTop = h * 0.68f
-            canvas.drawRoundRect(RectF(6f, floorTop, w - 6f, h - 6f), 22f, 22f, floorPaint)
+            val floorTop = h * 0.68f - sceneHop
+            canvas.drawRoundRect(RectF(6f, floorTop, w - 6f, h - 6f - sceneHop), 22f, 22f, floorPaint)
             canvas.drawLine(20f, floorTop + 14f, w - 20f, floorTop + 14f, floorGridPaint)
 
             // Elemento de lobby opcional: Lámpara Ámbar a la izquierda
+            val lx = w * 0.16f
+            val baseY = floorTop + 6f
+            lampHitRect.set(lx - 26f, baseY - 72f - lampHop, lx + 26f, baseY + 14f)
             if ("lamp_zen" in equippedIds) {
-                val lx = w * 0.16f
-                val baseY = floorTop + 6f
+                val lampTop = baseY - lampHop
                 accentPaint.color = Color.parseColor("#F59E0B")
                 accentPaint.alpha = 48
-                canvas.drawCircle(lx, baseY - 46f, 28f, accentPaint)
+                canvas.drawCircle(lx, lampTop - 46f, 28f, accentPaint)
                 accentPaint.alpha = 255
-                canvas.drawRect(lx - 3f, baseY - 40f, lx + 3f, baseY, accentPaint)
-                canvas.drawRoundRect(RectF(lx - 14f, baseY - 56f, lx + 14f, baseY - 38f), 8f, 8f, accentPaint)
+                canvas.drawRect(lx - 3f, lampTop - 40f, lx + 3f, lampTop, accentPaint)
+                canvas.drawRoundRect(RectF(lx - 14f, lampTop - 56f, lx + 14f, lampTop - 38f), 8f, 8f, accentPaint)
             }
 
             // Personaje centrado
@@ -521,8 +637,8 @@ class MainActivity : AppCompatActivity() {
             canvas.drawOval(RectF(cx - 34f, footY - 6f, cx + 34f, footY + 8f), shadowPaint)
 
             // Torso / ropa
-            val torsoTop = footY - 54f + bobOffset
-            val torsoBottom = footY - 16f + bobOffset
+            val torsoTop = footY - 54f + bobOffset - charHop
+            val torsoBottom = footY - 16f + bobOffset - charHop
             bodyPaint.color = if ("hoodie_lime" in equippedIds) {
                 Color.parseColor("#CCFF00")
             } else if (activeState) {
@@ -539,6 +655,7 @@ class MainActivity : AppCompatActivity() {
             bodyPaint.color = Color.parseColor("#F8FAFC")
             canvas.drawCircle(cx, headCy, headR, bodyPaint)
             canvas.drawCircle(cx, headCy, headR, strokePaint)
+            characterHitRect.set(cx - 30f, headCy - headR - 12f, cx + 30f, footY + 12f)
 
             // Ojos o visor
             if ("visor_cyan" in equippedIds) {
@@ -553,9 +670,10 @@ class MainActivity : AppCompatActivity() {
             }
 
             // Mascota opcional a la derecha: Compañero Chip
+            val px = w * 0.78f
+            val py = footY - 12f + (bobOffset * 0.7f) - petHop
+            petHitRect.set(px - 26f, py - 26f, px + 26f, footY + 14f)
             if ("pet_bot" in equippedIds) {
-                val px = w * 0.78f
-                val py = footY - 12f + (bobOffset * 0.7f)
                 canvas.drawOval(RectF(px - 18f, footY - 4f, px + 18f, footY + 6f), shadowPaint)
                 accentPaint.color = Color.parseColor("#FBBF24")
                 accentPaint.alpha = 255
@@ -566,7 +684,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onDetachedFromWindow() {
-            animator.cancel()
+            releaseAnimation()
             super.onDetachedFromWindow()
         }
     }
@@ -787,37 +905,57 @@ class MainActivity : AppCompatActivity() {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(colorAccentLime)
     }
 
-    private fun showLobbyStudioDialog() {
-        val scrollContainer = ScrollView(this).apply {
-            setBackgroundColor(colorDialogBg)
-        }
+    private fun showLobbyStudioDialog(pageIndex: Int = 0) {
+        val pageSize = 5
+        val totalPages = ((lobbyCatalog.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+        val safePage = pageIndex.coerceIn(0, totalPages - 1)
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(36, 32, 36, 24)
+            setBackgroundColor(colorDialogBg)
+            setPadding(36, 30, 36, 22)
         }
 
         val tvTitle = TextView(this).apply {
-            text = "Personaje y canje"
+            text = "Recompensas"
             textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorTextPrimary)
-            setPadding(0, 0, 0, 6)
+            setPadding(0, 0, 0, 8)
         }
 
-        val tvSubtitle = TextView(this).apply {
-            text = "Puntos disponibles: ${getUsablePoints()} pts · Gana +15 por corte y +10 por cierre de racha."
-            textSize = 12f
+        val tvPointsAvailable = TextView(this).apply {
+            text = "Puntos disponibles: ${getUsablePoints()} pts"
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorAccentLime)
-            setPadding(0, 0, 0, 18)
+            setPadding(0, 0, 0, 4)
+        }
+
+        val tvPointsRule = TextView(this).apply {
+            text = "Gana +15 por corte y +10 por cierre de racha."
+            textSize = 12f
+            setTextColor(colorTextSecondary)
+            setPadding(0, 0, 0, 16)
         }
 
         val tvNameLabel = TextView(this).apply {
-            text = "Nombre del personaje"
+            text = "Nombra a tu personaje"
             textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorTextPrimary)
             setPadding(0, 0, 0, 8)
+        }
+
+        val nameRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = 16
+            }
         }
 
         val etName = EditText(this).apply {
@@ -826,47 +964,54 @@ class MainActivity : AppCompatActivity() {
             textSize = 14f
             filters = arrayOf(InputFilter.LengthFilter(16))
             background = makeCardDrawable(colorInset, colorBorderStrong, 16f, 1)
-            setPadding(20, 14, 20, 14)
+            setPadding(18, 12, 18, 12)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = 10
+            }
         }
 
-        val btnSaveName = Button(this).apply {
-            text = "Guardar nombre"
-            textSize = 13f
+        val btnUpdateName = Button(this).apply {
+            text = "Actualizar"
+            textSize = 12f
             isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorBg)
             background = makeCardDrawable(colorAccentCyan, colorAccentCyan, 16f, 0)
-            setPadding(18, 14, 18, 14)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = 10
-                bottomMargin = 22
-            }
+            setPadding(18, 12, 18, 12)
         }
 
+        nameRow.addView(etName)
+        nameRow.addView(btnUpdateName)
+
         container.addView(tvTitle)
-        container.addView(tvSubtitle)
+        container.addView(tvPointsAvailable)
+        container.addView(tvPointsRule)
         container.addView(tvNameLabel)
-        container.addView(etName)
-        container.addView(btnSaveName)
+        container.addView(nameRow)
 
         var dialogRef: AlertDialog? = null
 
-        fun refreshStudioSummary() {
-            tvSubtitle.text = "Puntos disponibles: ${getUsablePoints()} pts · Gana +15 por corte y +10 por cierre de racha."
+        fun refreshStudioHeader() {
+            tvPointsAvailable.text = "Puntos disponibles: ${getUsablePoints()} pts"
             refreshUi()
         }
 
-        btnSaveName.setOnClickListener {
+        btnUpdateName.setOnClickListener {
             val clean = etName.text.toString().trim().ifEmpty { "Nexo" }
             getPrefs().edit().putString("character_name", clean).apply()
             Toast.makeText(this, "Nombre actualizado a $clean", Toast.LENGTH_SHORT).show()
-            refreshStudioSummary()
+            refreshStudioHeader()
         }
 
-        lobbyCatalog.forEach { item ->
+        val listContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val startIdx = safePage * pageSize
+        val endIdx = (startIdx + pageSize).coerceAtMost(lobbyCatalog.size)
+        val pageItems = lobbyCatalog.subList(startIdx, endIdx)
+
+        pageItems.forEach { item ->
             val unlocked = isItemUnlocked(item.id)
             val equipped = isItemEquipped(item.id)
             val itemAccent = Color.parseColor(item.accentHex)
@@ -874,46 +1019,40 @@ class MainActivity : AppCompatActivity() {
             val rowCard = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = makeCardDrawable(colorInset, colorBorder, 18f, 1)
-                setPadding(18, 14, 18, 14)
+                background = makeCardDrawable(colorInset, colorBorder, 16f, 1)
+                setPadding(16, 10, 16, 10)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    bottomMargin = 12
+                    bottomMargin = 8
                 }
             }
 
             val infoCol = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = 12
+                    marginEnd = 10
                 }
             }
 
-            val tvItemCat = TextView(this).apply {
-                text = item.category.uppercase(Locale.getDefault())
+            val tvItemMeta = TextView(this).apply {
+                val statusLabel = if (unlocked) "Desbloqueado" else "${item.cost} pts"
+                text = "${item.category.uppercase(Locale.getDefault())} · $statusLabel"
                 textSize = 10f
                 setTypeface(typeface, Typeface.BOLD)
-                setTextColor(itemAccent)
+                setTextColor(if (unlocked) colorAccentLime else itemAccent)
             }
 
             val tvItemName = TextView(this).apply {
                 text = item.name
-                textSize = 14f
+                textSize = 13f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(colorTextPrimary)
             }
 
-            val tvItemCost = TextView(this).apply {
-                text = if (unlocked) "Desbloqueado" else "${item.cost} pts"
-                textSize = 12f
-                setTextColor(if (unlocked) colorAccentLime else colorTextSecondary)
-            }
-
-            infoCol.addView(tvItemCat)
+            infoCol.addView(tvItemMeta)
             infoCol.addView(tvItemName)
-            infoCol.addView(tvItemCost)
 
             val actionBtn = Button(this).apply {
                 text = when {
@@ -921,10 +1060,10 @@ class MainActivity : AppCompatActivity() {
                     equipped -> "Quitar"
                     else -> "Equipar"
                 }
-                textSize = 12f
+                textSize = 11f
                 isAllCaps = false
                 setTypeface(typeface, Typeface.BOLD)
-                setPadding(20, 12, 20, 12)
+                setPadding(16, 8, 16, 8)
                 if (!unlocked) {
                     val canAfford = getUsablePoints() >= item.cost
                     setTextColor(if (canAfford) colorBg else colorTextMuted)
@@ -962,20 +1101,90 @@ class MainActivity : AppCompatActivity() {
                     val nextEquip = !isItemEquipped(item.id)
                     prefs.edit().putBoolean("item_equipped_${item.id}", nextEquip).apply()
                 }
-                refreshStudioSummary()
+                refreshStudioHeader()
                 dialogRef?.dismiss()
-                showLobbyStudioDialog()
+                showLobbyStudioDialog(safePage)
             }
 
             rowCard.addView(infoCol)
             rowCard.addView(actionBtn)
-            container.addView(rowCard)
+            listContainer.addView(rowCard)
         }
 
-        scrollContainer.addView(container)
+        container.addView(listContainer)
+
+        val navRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 6
+            }
+        }
+
+        val btnPrev = Button(this).apply {
+            text = "Anterior"
+            textSize = 12f
+            isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
+            isEnabled = safePage > 0
+            alpha = if (safePage > 0) 1.0f else 0.45f
+            setTextColor(colorTextPrimary)
+            background = makeCardDrawable(colorInset, colorBorderStrong, 14f, 1)
+            setPadding(16, 10, 16, 10)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = 8
+            }
+            setOnClickListener {
+                dialogRef?.dismiss()
+                showLobbyStudioDialog(safePage - 1)
+            }
+        }
+
+        val tvPageInfo = TextView(this).apply {
+            text = "${safePage + 1}/$totalPages"
+            textSize = 11f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(colorTextSecondary)
+            gravity = Gravity.CENTER
+            setPadding(8, 0, 8, 0)
+        }
+
+        val btnNext = Button(this).apply {
+            text = "Siguiente"
+            textSize = 12f
+            isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
+            val hasNext = safePage < totalPages - 1
+            isEnabled = hasNext
+            alpha = if (hasNext) 1.0f else 0.45f
+            setTextColor(if (hasNext) colorBg else colorTextMuted)
+            background = makeCardDrawable(
+                if (hasNext) colorAccentLime else colorInset,
+                if (hasNext) colorAccentLime else colorBorder,
+                14f,
+                1
+            )
+            setPadding(16, 10, 16, 10)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = 8
+            }
+            setOnClickListener {
+                val nextPage = if (safePage < totalPages - 1) safePage + 1 else 0
+                dialogRef?.dismiss()
+                showLobbyStudioDialog(nextPage)
+            }
+        }
+
+        navRow.addView(btnPrev)
+        navRow.addView(tvPageInfo)
+        navRow.addView(btnNext)
+        container.addView(navRow)
 
         val dialog = AlertDialog.Builder(this)
-            .setView(scrollContainer)
+            .setView(container)
             .setPositiveButton("Cerrar", null)
             .create()
 
@@ -1394,14 +1603,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnOpenLobbyStudio = Button(this).apply {
-            text = "Nombre y canje de puntos"
+            text = "Recompensas"
             textSize = 13f
             isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(colorTextPrimary)
             background = makeCardDrawable(colorInset, colorBorderStrong, 16f, 1)
             setPadding(18, 14, 18, 14)
-            setOnClickListener { showLobbyStudioDialog() }
+            setOnClickListener { showLobbyStudioDialog(0) }
         }
 
         lobbyCard.addView(lobbyHeaderRow)
