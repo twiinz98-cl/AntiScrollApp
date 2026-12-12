@@ -63,6 +63,13 @@ class MainActivity : AppCompatActivity() {
 
     private var showingStatusScreen = true
 
+    // Secuencia oculta de toques en el radar
+    private var radarTapStreak = 0
+    private var lastRadarTapMs = 0L
+    private val radarTapWindowMs = 1_200L
+    private val radarSecretTargetTaps = 50
+    private val radarSecretBonusPoints = 500
+
     private lateinit var onboardingContainer: LinearLayout
     private lateinit var statusScreenContainer: LinearLayout
     private lateinit var settingsPanelContainer: LinearLayout
@@ -196,6 +203,23 @@ class MainActivity : AppCompatActivity() {
             editor.putInt("usable_points", points)
         }
         editor.apply()
+    }
+
+    private fun handleRadarSecretTap() {
+        val now = System.currentTimeMillis()
+        if (lastRadarTapMs > 0L && (now - lastRadarTapMs) > radarTapWindowMs) {
+            radarTapStreak = 0
+        }
+        lastRadarTapMs = now
+        radarTapStreak += 1
+
+        if (radarTapStreak >= radarSecretTargetTaps) {
+            radarTapStreak = 0
+            lastRadarTapMs = 0L
+            val nextPoints = getUsablePoints() + radarSecretBonusPoints
+            getPrefs().edit().putInt("usable_points", nextPoints).apply()
+            refreshLobbyUi(getPrefs().getBoolean("enabled", true))
+        }
     }
 
     private fun getCharacterName(): String {
@@ -999,6 +1023,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        radarTapStreak = 0
+        lastRadarTapMs = 0L
         ensureDefaultScrollLimit()
         syncSlidersFromPrefs()
         refreshUi()
@@ -1011,6 +1037,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        radarTapStreak = 0
+        lastRadarTapMs = 0L
         if (::radarSphereView.isInitialized) {
             radarSphereView.pauseAnimation()
         }
@@ -1186,6 +1214,8 @@ class MainActivity : AppCompatActivity() {
             background = makePillDrawable(colorSurfaceElevated, colorBorderStrong, 2)
             setPadding(24, 12, 24, 12)
             setOnClickListener {
+                radarTapStreak = 0
+                lastRadarTapMs = 0L
                 showingStatusScreen = false
                 refreshUi()
             }
@@ -1253,6 +1283,8 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
             setOnClickListener {
+                radarTapStreak = 0
+                lastRadarTapMs = 0L
                 val next = !getPrefs().getBoolean("enabled", true)
                 getPrefs().edit().putBoolean("enabled", next).apply()
                 refreshUi()
@@ -1279,6 +1311,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(sphereSizePx, sphereSizePx).apply {
                 bottomMargin = 14
             }
+            setOnClickListener { handleRadarSecretTap() }
         }
 
         tvRadarActiveBrace = TextView(this).apply {
