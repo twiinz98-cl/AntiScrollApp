@@ -144,39 +144,92 @@ class MainActivity : AppCompatActivity() {
     private val lobbyCatalog: List<LobbyItem> = buildLobbyCatalog()
 
     private fun buildLobbyCatalog(): List<LobbyItem> {
-        val baseItems = mutableListOf(
-            LobbyItem("hoodie_lime", "Ropa", "Polerón Lima", 30, "#CCFF00"),
-            LobbyItem("visor_cyan", "Accesorio", "Visor Cian", 45, "#38BDF8"),
-            LobbyItem("pet_bot", "Mascota", "Compañero Chip", 70, "#FBBF24"),
-            LobbyItem("lamp_zen", "Lobby", "Lámpara Ámbar", 95, "#F59E0B")
-        )
+        val items = mutableListOf<LobbyItem>()
+        val usedNames = HashSet<String>()
 
-        val categories = listOf(
-            "Ropa" to listOf("Chaqueta", "Polera", "Abrigo", "Chaleco", "Sudadera"),
-            "Accesorio" to listOf("Gorra", "Lentes", "Bufanda", "Cinturón", "Brazalete"),
-            "Mascota" to listOf("Mini", "Bicho", "Cría", "Tótem", "Compa"),
-            "Lobby" to listOf("Alfombra", "Cuadro", "Maceta", "Repisa", "Foco")
-        )
-        val palettes = listOf("#CCFF00", "#38BDF8", "#FBBF24", "#F59E0B")
-
-        var index = 1
-        while (baseItems.size < 210) {
-            val catPair = categories[(index - 1) % categories.size]
-            val prefix = catPair.second[(index - 1) % catPair.second.size]
-            val hex = palettes[(index - 1) % palettes.size]
-            val cost = 25 + ((index - 1) * 10)
-            baseItems.add(
-                LobbyItem(
-                    id = "item_${catPair.first.lowercase(Locale.getDefault())}_$index",
-                    category = catPair.first,
-                    name = "$prefix #$index",
-                    cost = cost,
-                    accentHex = hex
-                )
-            )
-            index++
+        fun addUnique(id: String, category: String, name: String, cost: Int, accentHex: String) {
+            if (usedNames.add(name)) {
+                items.add(LobbyItem(id, category, name, cost, accentHex))
+            }
         }
-        return baseItems
+
+        // Ítems insignia originales (sin duplicados posteriores)
+        addUnique("hoodie_lime", "Ropa", "Polerón Lima", 30, "#CCFF00")
+        addUnique("visor_cyan", "Accesorio", "Visor Cian", 45, "#38BDF8")
+        addUnique("pet_bot", "Mascota", "Compañero Chip", 70, "#FBBF24")
+        addUnique("lamp_zen", "Lobby", "Lámpara Ámbar", 95, "#F59E0B")
+
+        val ropaPiezas = listOf(
+            "Cortavientos", "Camisa", "Cardigan", "Parka", "Poncho",
+            "Gabardina", "Jersey", "Bomber", "Túnica", "Cazadora"
+        )
+        val ropaEstilos = listOf(
+            "Nebulosa", "Ártico", "Solar", "Grafito", "Esmeralda",
+            "Brisa", "Cobre", "Índigo", "Arena", "Cobalto", "Menta", "Ocaso"
+        )
+
+        val accesorioPiezas = listOf(
+            "Antifaz", "Auricular", "Diadema", "Monóculo", "Cintillo",
+            "Collar", "Choker", "Broche", "Pín", "Fular"
+        )
+        val accesorioEstilos = listOf(
+            "Prismático", "Láser", "Sónico", "Cuarzo", "Orbit",
+            "Delta", "Voltio", "Cromo", "Éter", "Pulsar", "Vértice", "Nébula"
+        )
+
+        val mascotaPiezas = listOf(
+            "Zorro", "Búho", "Erizo", "Gecko", "Panda",
+            "Lince", "Pinguino", "Hurón", "Axolote", "Fénix"
+        )
+        val mascotaEstilos = listOf(
+            "Chispa", "Mochi", "Pixel", "Kuro", "Sol",
+            "Tobi", "Nube", "Bloop", "Pip", "Zeta", "Koko", "Río"
+        )
+
+        val lobbyPiezas = listOf(
+            "Farol", "Bonsái", "Estante", "Tapete", "Reloj",
+            "Macetero", "Póster", "Espejo", "Cojín", "Bandeja"
+        )
+        val lobbyEstilos = listOf(
+            "Tranquilo", "Nocturno", "Duna", "Aurora", "Bosque",
+            "Bruma", "Calma", "Ámbar", "Zen", "Solsticio", "Brisa", "Céfiro"
+        )
+
+        val palettes = listOf("#CCFF00", "#38BDF8", "#FBBF24", "#F59E0B", "#34D399", "#A78BFA")
+
+        var step = 0
+        while (items.size < 210) {
+            val slot = step % 4
+            val pIdx = step % palettes.size
+            val cost = 35 + (step * 15)
+            val hex = palettes[pIdx]
+
+            when (slot) {
+                0 -> {
+                    val pieza = ropaPiezas[(step / 4) % ropaPiezas.size]
+                    val estilo = ropaEstilos[(step / (4 * ropaPiezas.size)) % ropaEstilos.size]
+                    addUnique("ropa_$step", "Ropa", "$pieza $estilo", cost, hex)
+                }
+                1 -> {
+                    val pieza = accesorioPiezas[(step / 4) % accesorioPiezas.size]
+                    val estilo = accesorioEstilos[(step / (4 * accesorioPiezas.size)) % accesorioEstilos.size]
+                    addUnique("acc_$step", "Accesorio", "$pieza $estilo", cost, hex)
+                }
+                2 -> {
+                    val pieza = mascotaPiezas[(step / 4) % mascotaPiezas.size]
+                    val estilo = mascotaEstilos[(step / (4 * mascotaPiezas.size)) % mascotaEstilos.size]
+                    addUnique("pet_$step", "Mascota", "$pieza $estilo", cost, hex)
+                }
+                else -> {
+                    val pieza = lobbyPiezas[(step / 4) % lobbyPiezas.size]
+                    val estilo = lobbyEstilos[(step / (4 * lobbyPiezas.size)) % lobbyEstilos.size]
+                    addUnique("lobby_$step", "Lobby", "$pieza $estilo", cost, hex)
+                }
+            }
+            step++
+        }
+
+        return items
     }
 
     private fun getPrefs(): SharedPreferences =
